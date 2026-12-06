@@ -50,6 +50,8 @@ try {
     if (-not (Test-Path $target) -or (Get-Item $target).Length -lt 10) { throw ('Файл пустой или повреждён: ' + $file) }
   }
   foreach ($file in $files) { Copy-Item (Join-Path $temp $file) (Join-Path $root $file) -Force }
+  Remove-Item (Join-Path $root 'START_GLOBOVETS_321.bat') -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $root 'UPDATE_GLOBOVETS_321.ps1') -Force -ErrorAction SilentlyContinue
   if (-not (Test-Path (Join-Path $root '.env')) -and (Test-Path (Join-Path $root '.env.example'))) {
     Copy-Item (Join-Path $root '.env.example') (Join-Path $root '.env')
     Write-Host 'Создан .env. Впиши BOT_TOKEN перед запуском.' -ForegroundColor Yellow
