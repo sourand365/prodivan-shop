@@ -156,8 +156,8 @@ function makeBackup() {
       .filter(name => /^globovets-.*\.sqlite$/.test(name))
       .map(name => ({ name, time: fs.statSync(path.join(BACKUP_DIR, name)).mtimeMs }))
       .sort((a, b) => b.time - a.time);
-    for (const old of backups.slice(7)) fs.rmSync(path.join(BACKUP_DIR, old.name), { force: true });
     console.log("Резервная копия:", target);
+    return target;
   } catch (error) {
     console.error("Не удалось создать резервную копию:", error);
   }
@@ -167,10 +167,28 @@ async function start() {
   const legacyPath = path.join(__dirname, "legacy.js");
   if (!fs.existsSync(legacyPath)) throw new Error("Не найден legacy.js.");
   const legacySource = fs.readFileSync(legacyPath, "utf8");
-  new Function("bot", "db", "__globovetsZlib", "__globovetsSharp", legacySource)(bot, db, require("node:zlib"), require("sharp"));
+  const restoreBackup = async fileName => {
+    if (!/^[a-zA-Z0-9._-]+\\.sqlite$/.test(String(fileName))) throw new Error("Недопустимое имя резервной копии.");
+    const source = path.join(BACKUP_DIR, String(fileName));
+    if (!fs.existsSync(source)) throw new Error("Файл резервной копии не найден.");
+    sqlite.pragma("wal_checkpoint(FULL)");
+    const temporary = DB_PATH + ".restore";
+    fs.copyFileSync(source, temporary);
+    sqlite.close();
+    fs.copyFileSync(temporary, DB_PATH);
+    fs.rmSync(temporary, { force: true });
+    console.log("Восстановлена резервная копия:", fileName, "Перезапусти бота.");
+    setTimeout(() => process.exit(0), 1200);
+  };
+  new Function("bot", "db", "__globovetsZlib", "__globovetsSharp", "__globovetsBackupNow", "__globovetsListBackups", "__globovetsRestoreBackup", legacySource)(
+    bot, db, require("node:zlib"), require("sharp"),
+    makeBackup,
+    () => fs.readdirSync(BACKUP_DIR).filter(n => /^globovets-.*\\.sqlite$/.test(n)).map(n => ({name:n,time:fs.statSync(path.join(BACKUP_DIR,n)).mtimeMs})).sort((a,b)=>b.time-a.time),
+    restoreBackup
+  );
 
   await bot.launch();
-  console.log("Глобовец запущен. База:", DB_PATH);
+  console.log("Глобовец 4.0 запущен. База:", DB_PATH);
   console.log("Для остановки нажми Ctrl+C.");
   makeBackup();
   setInterval(makeBackup, 24 * 60 * 60 * 1000);
