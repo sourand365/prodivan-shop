@@ -175,6 +175,8 @@ async function start() {
     const temporary = DB_PATH + ".restore";
     fs.copyFileSync(source, temporary);
     sqlite.close();
+    fs.rmSync(DB_PATH + "-wal", { force: true });
+    fs.rmSync(DB_PATH + "-shm", { force: true });
     fs.copyFileSync(temporary, DB_PATH);
     fs.rmSync(temporary, { force: true });
     console.log("Восстановлена резервная копия:", fileName, "Перезапусти бота.");
