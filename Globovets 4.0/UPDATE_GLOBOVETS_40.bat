@@ -5,7 +5,7 @@ title GLOBOVETS 4.0 UPDATE
 echo.
 echo === GLOBOVETS 4.0 UPDATE ===
 echo.
-set "URL=https://raw.githubusercontent.com/sourand365/prodivan-shop/main/Globovets%%204.0/UPDATE_GLOBOVETS_40.ps1?v=4001"
+set "URL=https://raw.githubusercontent.com/sourand365/prodivan-shop/main/Globovets%%204.0/UPDATE_GLOBOVETS_40.ps1?v=4002"
 set "SCRIPT=%TEMP%\UPDATE_GLOBOVETS_40.ps1"
 del "%SCRIPT%" >nul 2>&1
 where curl.exe >nul 2>&1
