@@ -22,9 +22,9 @@ if ($leaf -notmatch '4[._ -]?0') {
 }
 if ((Test-Path (Join-Path $root 'package.json')) -and (Test-Path (Join-Path $root 'legacy.js'))) {
   $existing = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
-  if ($existing.version -eq '3.2.1') {
-    Write-Host 'В этой папке указана версия 3.2.1. Продолжение заблокировано ради защиты старой версии.' -ForegroundColor Red
-    throw 'Нельзя обновлять папку 3.2.1. Создай отдельную папку для 4.0.'
+  if ($existing.version -eq '3.2.1' -and $leaf -notmatch '4[._ -]?0') {
+    Write-Host 'Похоже, выбрана папка старой версии или копия без пометки 4.0.' -ForegroundColor Red
+    throw 'Чтобы защитить оригинал 3.2.1, переименуй свою копию в globovets-standalone-4.0 и запусти обновлятор из неё.'
   }
 }
 
