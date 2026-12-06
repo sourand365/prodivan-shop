@@ -17,7 +17,7 @@ if errorlevel 1 (
 set "SCRIPT=%TEMP%\GLOBOVETS_INPLACE_V2_20261207.ps1"
 del "%SCRIPT%" >nul 2>&1
 echo Downloading ASCII-only updater V2...
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $u='https://raw.githubusercontent.com/sourand365/prodivan-shop/42192dc9d2a2152c64291937aa168f8d9858dfd1/Globovets'+[char]37+'204.0/UPDATE_EXISTING_321_TO_40.ps1?v=V2-20261207'; Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile '%SCRIPT%'"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $u='https://raw.githubusercontent.com/sourand365/prodivan-shop/b0db66dc55ad21a5c5a150f8e7b79bd8b7e72b1d/Globovets'+[char]37+'204.0/UPDATE_EXISTING_321_TO_40.ps1?v=V2-20261207'; Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile '%SCRIPT%'"
 if errorlevel 1 goto failed
 if not exist "%SCRIPT%" goto failed
 for %%A in ("%SCRIPT%") do if %%~zA LSS 4000 goto failed
