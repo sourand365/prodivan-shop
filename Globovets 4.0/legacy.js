@@ -4122,7 +4122,10 @@ bot.hears(/^болт$/i, async (ctx) => {
     '@smurf1108\n' +
     '@Aleksandr111020\n' +
     '@j4_denmaRk\n' +
-    '@ser99ii\n\n' +
+    '@ser99ii\n' +
+    '@globalist88\n' +
+    '@swixwx\n' +
+    '@Invisiibllee\n\n' +
     '⚡⚡⚡'
   );
 });
@@ -8083,10 +8086,14 @@ async function finalEarningsShowPeriod(
 
       const average = await v3AverageForPeriod(userId, period, data.currentKey);
       text += "\n📊 Среднее за рабочий день — " + average.average + " грн (" + average.days + " дн.)";
-      await ctx.reply(
-        text
-      );
-
+      const rows = [
+        ["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],
+        ["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],
+        ["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],
+        ["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]
+      ];
+      const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.0");
+      await ctx.replyWithPhoto({source:card},{caption:text});
       return;
     }
 
@@ -9966,6 +9973,20 @@ function v3StartDailyTimer() {
       const hour = Number(get("hour"));
       const minute = get("minute");
       if (minute !== "00" && minute !== "59") return;
+      if (minute === "59" && hour === 6) {
+        const morningState = await v3LoadEarningsState();
+        const morningKey = "g40_morning:" + v3DateISO(finalEarningsToday());
+        if (!morningState.v3Sent) morningState.v3Sent = {};
+        if (!morningState.v3Sent[morningKey]) {
+          const session = await db.collection("courier-session-booking").findOne({ key: "main" });
+          const morningChatId = session?.data?.lastGroupChatId || null;
+          if (morningChatId) {
+            await bot.telegram.sendMessage(morningChatId, "⏰ ПОРА РАБотать!");
+            morningState.v3Sent[morningKey] = true;
+            await finalEarningsSave(morningState);
+          }
+        }
+      }
       if (minute === "00" && hour >= 7 && hour <= 22 && (hour - 7) % 3 === 0) await v3SendProgress(false);
       if (minute === "59" && hour === 23) {
         await v3SendProgress(true);
@@ -11201,7 +11222,8 @@ function v3AdminKeyboard() {
       [{ text: "📜 История изменений", callback_data: "v3_admin_history" }],
       [{ text: "🏅 Настройки достижений", callback_data: "v3_admin_achievements" }],
       [{ text: "⏰ Напоминания", callback_data: "v3_admin_reminders" }],
-      [{ text: "⚙️ Параметры бота", callback_data: "v3_admin_settings" }]
+      [{ text: "⚙️ Параметры бота", callback_data: "v3_admin_settings" }],
+      [{ text: "💾 Резервные копии", callback_data: "v3_admin_backups" }]
     ]
   };
 }
@@ -11243,6 +11265,10 @@ async function v3AdminShow(ctx, section = "menu", edit = false) {
     text += "\n\n📜 ПОСЛЕДНИЕ ОПЕРАЦИИ\n" + (rows.length ? rows.map(x=>(x.action==="cancel"?"❌ отмена":x.action==="reset"?"♻️ сброс":"➕ добавление")+" — "+(x.name||x.userId)+": "+x.amount+" грн ("+x.type+")").join("\n") : "История пока пуста.");
   } else if (section === "reminders") {
     text += "\n\n⏰ НАПОМИНАНИЯ\nЧасовой пояс: Europe/Kyiv\nДействующие автоматические напоминания сохранены без изменений.\nИзменение их расписания через панель пока не включено.";
+  } else if (section === "backups") {
+    const backups = __globovetsListBackups();
+    text += "\n\n💾 РЕЗЕРВНЫЕ КОПИИ\n" + (backups.length ? backups.slice(0,15).map((x,i)=>(i+1)+". "+x.name+" — "+new Date(x.time).toLocaleString("ru-RU")).join("\n") : "Копий пока нет.");
+    keyboard = { inline_keyboard: [[{text:"➕ Создать копию сейчас",callback_data:"g40_backup_create"}],...backups.slice(0,10).map(x=>[{text:"♻️ Восстановить "+x.name.slice(0,24),callback_data:"g40_backup_restore:"+x.name}]),[{text:"⬅️ В админ-панель",callback_data:"v3_admin_menu"}]] };
   } else if (section === "settings") {
     text += "\n\n⚙️ ПАРАМЕТРЫ БОТА\nЧасовой пояс: " + TIMEZONE + "\nАдминистраторы: " + ADMIN_IDS.join(", ") + "\nЧат(ы) дневных отчётов: " + ([...(state.goalReportChatIds||[]),state.goalReportChatId].filter(Boolean).join(", ") || "не настроены") + "\nЛимит таблицы: " + MAX_PEOPLE_PER_DAY + " человека в день.";
   }
@@ -11265,7 +11291,7 @@ bot.action("v3_admin_achievements_toggle",async ctx=>{
   await v3AdminShow(ctx,"achievements",true);
 });
 
-bot.action(/^v3_admin_(menu|stats|goals|users|history|reminders|settings|achievements)$/, async ctx => {
+bot.action(/^v3_admin_(menu|stats|goals|users|history|reminders|settings|achievements|backups)$/, async ctx => {
   try {
     await ctx.answerCbQuery();
     await v3AdminShow(ctx,ctx.match[1],true);
@@ -11273,4 +11299,289 @@ bot.action(/^v3_admin_(menu|stats|goals|users|history|reminders|settings|achieve
     console.error("V3 ADMIN PANEL:",error);
     try { await ctx.answerCbQuery("Ошибка ❌"); } catch {}
   }
+});
+
+
+
+// ============================================================
+// GLOBOVETS 4.0 — HYBRID PHOTO CARDS, PROFILE, MENU AND TASKS
+// ============================================================
+async function g40MakeCard(title, subtitle, rows, footer) {
+  const sharp = __globovetsSharp;
+  const esc = v3EscapeSvg;
+  const width = 1100, height = Math.max(620, 330 + rows.length * 76);
+  const rowSvg = rows.map((row,i) => {
+    const y = 315 + i * 76;
+    return '<path d="M55 '+(y+30)+'H1045" stroke="#59451e" stroke-width="2"/>' +
+      '<text x="78" y="'+y+'" fill="#f4d35e" font-size="34" font-weight="700">'+esc(row[0])+'</text>' +
+      '<text x="1020" y="'+y+'" fill="'+(row[2] || '#ffffff')+'" font-size="36" font-weight="900" text-anchor="end">'+esc(row[1])+'</text>';
+  }).join("");
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">' +
+    '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#050606"/><stop offset=".55" stop-color="#17130b"/><stop offset="1" stop-color="#050606"/></linearGradient><linearGradient id="gold"><stop stop-color="#8a5b10"/><stop offset=".5" stop-color="#ffe46a"/><stop offset="1" stop-color="#9c6b16"/></linearGradient></defs>' +
+    '<rect width="1100" height="'+height+'" fill="url(#bg)"/><rect x="16" y="16" width="1068" height="'+(height-32)+'" rx="28" fill="none" stroke="url(#gold)" stroke-width="8"/>' +
+    '<path d="M48 145H1052" stroke="url(#gold)" stroke-width="4"/>' +
+    '<text x="70" y="105" fill="#ffdf54" font-size="64" font-weight="1000">'+esc(title)+'</text>' +
+    '<text x="74" y="205" fill="#ffffff" font-size="34" font-weight="700">'+esc(subtitle)+'</text>' +
+    rowSvg +
+    '<text x="75" y="'+(height-65)+'" fill="#39e86a" font-size="28" font-weight="800">'+esc(footer || "GLOBOVETS 4.0 • МОТОКУРЬЕР")+'</text></svg>';
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+async function g40ShowProfile(ctx) {
+  const userId = String(ctx.from.id);
+  const state = await v3LoadEarningsState();
+  const user = state.users?.[userId] || {};
+  const today = v3DateISO(finalEarningsToday());
+  const start = "2026-11-01";
+  const firstRecord = (state.records || []).filter(r => String(r.userId) === userId && !r.canceledAt && r.dateKey >= start).sort((a,b)=>String(a.dateKey).localeCompare(String(b.dateKey)))[0];
+  const firstDay = Object.keys(state.days || {}).filter(d => state.days[d]?.[userId]).sort()[0];
+  const registration = user.createdAt ? String(user.createdAt).slice(0,10) : (firstRecord?.dateKey || firstDay || "—");
+  let best = { total: 0, date: "—" };
+  const from = new Date(start + "T00:00:00Z"), to = finalEarningsParseDate(today);
+  for (const d = new Date(from); d <= to; d.setUTCDate(d.getUTCDate()+1)) {
+    const key = finalEarningsISODate(d);
+    const report = await finalEarningsReport(userId,key);
+    if ((Number(report.total)||0) > best.total) best = { total: Number(report.total)||0, date: key };
+  }
+  const dayRows = await finalEarningsBuildDay(today);
+  const rank = dayRows.findIndex(x => String(x.userId) === userId);
+  const awards = (state.achievements || []).filter(x => String(x.userId) === userId).length;
+  const rows = [
+    ["Заработок сегодня", (await finalEarningsReport(userId,today)).total + " грн"],
+    ["Лучший день", best.total + " грн • " + best.date],
+    ["Место сегодня", rank >= 0 ? "#"+(rank+1) : "—"],
+    ["Достижения", String(awards)],
+    ["В системе с", registration]
+  ];
+  const png = await g40MakeCard("ПРОФИЛЬ", user.name || getTelegramDisplayName(ctx), rows, "ЧЁРНЫЙ • ЗОЛОТО • ЗЕЛЁНЫЙ");
+  await ctx.replyWithPhoto({source:png},{caption:"👤 Профиль курьера"});
+}
+
+async function g40ShowBestDays(ctx) {
+  const userId = String(ctx.from.id), today = v3DateISO(finalEarningsToday());
+  const rows = [];
+  const from = new Date("2026-11-01T00:00:00Z"), to = finalEarningsParseDate(today);
+  for (const d = new Date(from); d <= to; d.setUTCDate(d.getUTCDate()+1)) {
+    const key = finalEarningsISODate(d), report = await finalEarningsReport(userId,key);
+    if ((Number(report.total)||0) > 0) rows.push({date:key,total:Number(report.total)||0,tea:Number(report.tea)||0});
+  }
+  rows.sort((a,b)=>b.total-a.total || b.date.localeCompare(a.date));
+  const top = rows.slice(0,10);
+  if (!top.length) return ctx.reply("📊 Лучшие дни появятся после первых записей начиная с 01.11.2026.");
+  const png = await g40MakeCard("ЛУЧШИЕ ДНИ","С 01.11.2026 • "+(getTelegramDisplayName(ctx)),top.map((x,i)=>[(i+1)+". "+x.date,x.total+" грн • чай "+x.tea]),"ИСТОРИЧЕСКИЕ ДАННЫЕ СОХРАНЕНЫ");
+  await ctx.replyWithPhoto({source:png},{caption:"🏆 Твои лучшие рабочие дни"});
+}
+
+function g40MainMenuKeyboard() {
+  return { inline_keyboard: [
+    [{text:"💰 Заработок",callback_data:"g40_menu_earn"}],
+    [{text:"📊 Моя статистика",callback_data:"g40_menu_stats"}],
+    [{text:"🏆 Рейтинги",callback_data:"g40_menu_ratings"}],
+    [{text:"🎯 Задания",callback_data:"g40_tasks"}],
+    [{text:"🏅 Достижения",callback_data:"g40_menu_ach"}],
+    [{text:"👤 Профиль",callback_data:"g40_profile"}],
+    [{text:"⚙️ Настройки",callback_data:"g40_menu_settings"}]
+  ]};
+}
+function g40SubMenu(section) {
+  const rows = {
+    earn: [[{text:"Мой день",callback_data:"g40_myday"},{text:"Моя неделя",callback_data:"g40_week"},{text:"Мой месяц",callback_data:"g40_month"}],[{text:"Календарь",callback_data:"g40_calendar"},{text:"Лучшие дни",callback_data:"g40_bestdays"}]],
+    stats: [[{text:"Мой день",callback_data:"g40_myday"},{text:"Моя неделя",callback_data:"g40_week"}],[{text:"Мой месяц",callback_data:"g40_month"},{text:"Календарь",callback_data:"g40_calendar"}],[{text:"Лучшие дни",callback_data:"g40_bestdays"},{text:"Профиль",callback_data:"g40_profile"}]],
+    ratings: [[{text:"Топ дня",callback_data:"g40_topday"},{text:"Топ недели",callback_data:"g40_topweek"}],[{text:"Топ месяца",callback_data:"g40_topmonth"},{text:"Топ чаевых",callback_data:"g40_toptea"}]],
+    ach: [[{text:"Достижения",callback_data:"g40_achievements"},{text:"Мои достижения",callback_data:"g40_myach"}]],
+    settings: [[{text:"Мои настройки",callback_data:"g40_settings_info"}]]
+  };
+  return {inline_keyboard:[...(rows[section]||[]),[{text:"⬅️ Главное меню",callback_data:"g40_menu"}]]};
+}
+
+async function g40GetState() {
+  const row = await db.collection("globovets-40").findOne({key:"main"});
+  return row?.data || {tasks:[],taskArchive:[],taskStats:{},menuMessages:{}};
+}
+async function g40SaveState(data) {
+  await db.collection("globovets-40").updateOne({key:"main"},{$set:{key:"main",data,updatedAt:new Date()}},{upsert:true});
+}
+function g40TaskText(task) {
+  const people = task.participants || [];
+  const fee = Number(task.entryFee)||0;
+  return "🎯 ЗАДАНИЕ №"+task.id+"\n"+task.title+"\n━━━━━━━━━━━━━━\n"+
+    "📌 Условия: "+task.conditions+"\n🎁 Награда: "+task.reward+"\n⏳ Срок: "+task.deadline+
+    "\n👥 Участники ("+people.length+"): "+(people.length?people.map(x=>x.name).join(", "):"пока нет")+
+    "\n💰 Взнос: "+fee+" грн • Банк: "+(fee*people.length)+" грн"+
+    (task.status==="active"?"\n\nВыбери действие ниже.":"\n\nСтатус: "+(task.status==="completed"?"завершено":"отменено")+
+      (task.winnerName?"\n🏆 Победитель: "+task.winnerName:""));
+}
+function g40TaskKeyboard(task,admin) {
+  const rows=[];
+  if(task.status==="active") rows.push([{text:"✅ Участвовать",callback_data:"g40_join:"+task.id},{text:"⏭ Пропустить",callback_data:"g40_skip:"+task.id}]);
+  if(admin && task.status==="active") {
+    for(const p of (task.participants||[])) rows.push([{text:"🏆 Победитель: "+String(p.name).slice(0,30),callback_data:"g40_win:"+task.id+":"+p.userId}]);
+    rows.push([{text:"✏️ Как изменить / удалить",callback_data:"g40_task_help:"+task.id}]);
+  }
+  rows.push([{text:"⬅️ К заданиям",callback_data:"g40_tasks"}]);
+  return {inline_keyboard:rows};
+}
+async function g40ShowTasks(ctx,edit=false) {
+  const state=await g40GetState(), active=(state.tasks||[]).filter(x=>x.status==="active");
+  const archive=(state.taskArchive||[]).slice(-10).reverse();
+  const lines=["🎯 ЗАДАНИЯ","━━━━━━━━━━━━━━",active.length?"АКТИВНЫЕ:":"Активных заданий нет."];
+  active.forEach(t=>lines.push("\n"+g40TaskText(t)));
+  lines.push("\n📚 АРХИВ ("+archive.length+")");
+  archive.forEach(t=>lines.push("№"+t.id+" • "+t.title+" • "+(t.status==="completed"?"🏆 "+(t.winnerName||"победитель назначен"):"отменено")));
+  if(isAdmin(ctx)) lines.push("\nДля создания: Создать задание | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос");
+  const keyboard={inline_keyboard:active.map(t=>[{text:"Открыть: "+String(t.title).slice(0,35),callback_data:"g40_task:"+t.id}]).concat(isAdmin(ctx)?[[{text:"➕ Создать задание",callback_data:"g40_task_create"}]]:[],[[{text:"⬅️ Главное меню",callback_data:"g40_menu"}]])};
+  if(edit && ctx.callbackQuery?.message) {
+    try { await ctx.editMessageText(lines.join("\n"),{reply_markup:keyboard}); return; } catch {}
+  }
+  await ctx.reply(lines.join("\n"),{reply_markup:keyboard});
+}
+
+async function g40PublishTask(task) {
+  const session=await db.collection("courier-session-booking").findOne({key:"main"});
+  const chatId=session?.data?.lastGroupChatId;
+  if(!chatId) return;
+  await bot.telegram.sendMessage(chatId,g40TaskText(task),{reply_markup:g40TaskKeyboard(task,false)});
+}
+
+bot.hears(/^меню$/i,async ctx=>{
+  const state=await g40GetState(),chatId=String(ctx.chat.id),oldId=state.menuMessages?.[chatId];
+  if(!state.menuMessages)state.menuMessages={};
+  if(oldId){
+    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
+  }
+  const sent=await ctx.reply("🏍 GLOBOVETS 4.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
+  state.menuMessages[chatId]=sent.message_id;
+  await g40SaveState(state);
+});
+
+bot.hears(/^лучшие дни$/i,async ctx=>g40ShowBestDays(ctx));
+bot.hears(/^профиль$/i,async ctx=>g40ShowProfile(ctx));
+bot.hears(/^задания$/i,async ctx=>g40ShowTasks(ctx));
+
+bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
+bot.action(/^g40_menu_(earn|stats|ratings|ach|settings)$/,async ctx=>{
+  await ctx.answerCbQuery();
+  const section=ctx.match[1];
+  const title={earn:"💰 ЗАРАБОТОК",stats:"📊 МОЯ СТАТИСТИКА",ratings:"🏆 РЕЙТИНГИ",ach:"🏅 ДОСТИЖЕНИЯ",settings:"⚙️ НАСТРОЙКИ"}[section];
+  await ctx.editMessageText(title+"\nВыбери подраздел:",{reply_markup:g40SubMenu(section)});
+});
+bot.action("g40_profile",async ctx=>{await ctx.answerCbQuery();await g40ShowProfile(ctx);});
+bot.action("g40_bestdays",async ctx=>{await ctx.answerCbQuery();await g40ShowBestDays(ctx);});
+bot.action("g40_tasks",async ctx=>{await ctx.answerCbQuery();await g40ShowTasks(ctx);});
+bot.action("g40_achievements",async ctx=>{await ctx.answerCbQuery();await ctx.reply("🏅 Используй команду «Достижения».");});
+bot.action("g40_myach",async ctx=>{await ctx.answerCbQuery();await ctx.reply("🏅 Используй команду «Мои достижения».");});
+bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
+bot.action("g40_myday",async ctx=>{
+  await ctx.answerCbQuery();
+  const userId=String(ctx.from.id),dateKey=finalEarningsToday(),report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
+  const goal=state.goals?.day?.[userId],target=goal?.dateKey===v3DateISO(dateKey)?Number(goal.target)||0:0;
+  const entries=await finalEarningsBuildDay(dateKey),idx=entries.findIndex(x=>String(x.userId)===userId);
+  const title=(state.titles&&Object.entries(state.titles).find(([,v])=>(v.holders||[]).some(h=>String(h.userId)===userId)));
+  const png=await v3BuildMyDayCard(report,finalEarningsDotDate(finalEarningsParseDate(dateKey)),title?(V3_TITLES.find(x=>x.id===title[0])?.name||"КУРЬЕР"):"КУРЬЕР НА ЛИНИИ",idx<0?"—":idx+1,target);
+  await ctx.replyWithPhoto({source:png},{caption:"💰 МОЙ ДЕНЬ"});
+});
+bot.action("g40_week",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","mine");});
+bot.action("g40_month",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","mine");});
+bot.action("g40_calendar",async ctx=>{await ctx.answerCbQuery();await v3Calendar(ctx,null);});
+bot.action("g40_topday",async ctx=>{
+  await ctx.answerCbQuery();
+  const rows=await finalEarningsBuildDay(finalEarningsToday());
+  await ctx.reply("🏆 ТОП ДНЯ\n━━━━━━━━━━━━━━\n"+(rows.length?rows.map((x,i)=>(i+1)+". "+x.name+" — "+x.total+" грн").join("\n"):"Данных пока нет."));
+});
+bot.action("g40_topweek",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","top");});
+bot.action("g40_topmonth",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","top");});
+bot.action("g40_toptea",async ctx=>{await ctx.answerCbQuery();await ctx.reply("Используй команду «Топ чай».");});
+
+bot.action("g40_task_create",async ctx=>{
+  await ctx.answerCbQuery();
+  if(!isAdmin(ctx))return;
+  await ctx.reply("Создание общего задания (все поля обязательны):\nСоздать задание | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос в грн\nПример: Создать задание | ТОП-1 недели | Займи первое место за неделю | 500 грн | 14.12.2026 | 100");
+});
+bot.hears(/^создать задание\s*\|\s*(.+)$/i,async ctx=>{
+  if(!isAdmin(ctx))return ctx.reply("Нет доступа ❌");
+  const parts=ctx.message.text.split("|").map(x=>x.trim());
+  if(parts.length!==6)return ctx.reply("Формат: Создать задание | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос");
+  const fee=Number(parts[5].replace(",","."));
+  const date=parts[4];
+  if(!parts[1]||!parts[2]||!parts[3]||!/^(\d{2})[./](\d{2})[./](\d{4})$/.test(date)||!Number.isFinite(fee)||fee<0)return ctx.reply("❌ Проверь название, условия, награду, дату и взнос.");
+  const state=await g40GetState();
+  const id=Date.now().toString(36).toUpperCase();
+  const task={id,title:parts[1],conditions:parts[2],reward:parts[3],deadline:date,entryFee:Math.round(fee),participants:[],declined:[],status:"active",createdAt:new Date().toISOString(),createdBy:String(ctx.from.id)};
+  state.tasks=state.tasks||[];state.tasks.push(task);await g40SaveState(state);await g40PublishTask(task);
+  await ctx.reply("✅ Задание №"+id+" создано и опубликовано. Банк формируется из взносов участников.");
+});
+bot.hears(/^изменить задание\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async ctx=>{
+  if(!isAdmin(ctx))return ctx.reply("Нет доступа ❌");
+  const p=ctx.message.text.split("|").map(x=>x.trim()),id=(p[0].match(/[A-Z0-9]+$/i)||[])[0];
+  if(p.length!==6)return ctx.reply("Формат: Изменить задание ID | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос");
+  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===id&&x.status==="active");
+  if(!task)return ctx.reply("❌ Активное задание не найдено.");
+  const fee=Number(p[5].replace(",","."));
+  if(!Number.isFinite(fee)||fee<0)return ctx.reply("❌ Неверный взнос.");
+  Object.assign(task,{title:p[1],conditions:p[2],reward:p[3],deadline:p[4],entryFee:Math.round(fee),updatedAt:new Date().toISOString()});
+  await g40SaveState(state);await ctx.reply("✅ Задание обновлено. Новые условия сохранены.");
+});
+bot.hears(/^удалить задание\s+([A-Z0-9]+)$/i,async ctx=>{
+  if(!isAdmin(ctx))return ctx.reply("Нет доступа ❌");
+  const id=ctx.match[1],state=await g40GetState(),index=(state.tasks||[]).findIndex(x=>x.id===id&&x.status==="active");
+  if(index<0)return ctx.reply("❌ Активное задание не найдено.");
+  const [task]=state.tasks.splice(index,1);task.status="cancelled";task.closedAt=new Date().toISOString();
+  state.taskArchive=state.taskArchive||[];state.taskArchive.push(task);await g40SaveState(state);await ctx.reply("🗑 Задание отменено и перенесено в архив.");
+});
+
+bot.action(/^g40_task:([A-Z0-9]+)$/i,async ctx=>{
+  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1])||(state.taskArchive||[]).find(x=>x.id===ctx.match[1]);
+  await ctx.answerCbQuery();
+  if(!task)return ctx.reply("Задание не найдено.");
+  await ctx.reply(g40TaskText(task),{reply_markup:g40TaskKeyboard(task,isAdmin(ctx))});
+});
+bot.action(/^g40_join:([A-Z0-9]+)$/i,async ctx=>{
+  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
+  if(!task){await ctx.answerCbQuery("Задание уже закрыто");return;}
+  task.participants=task.participants||[];
+  if(task.participants.some(x=>String(x.userId)===String(ctx.from.id))){await ctx.answerCbQuery("Ты уже участвуешь");return;}
+  task.declined=(task.declined||[]).filter(x=>String(x.userId)!==String(ctx.from.id));
+  task.participants.push({userId:String(ctx.from.id),name:[ctx.from.first_name,ctx.from.last_name].filter(Boolean).join(" ")||ctx.from.username||"Курьер",joinedAt:new Date().toISOString(),paid:false});
+  await g40SaveState(state);await ctx.answerCbQuery("Участие подтверждено");
+  await ctx.reply(g40TaskText(task),{reply_markup:g40TaskKeyboard(task,isAdmin(ctx))});
+});
+bot.action(/^g40_skip:([A-Z0-9]+)$/i,async ctx=>{
+  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
+  if(!task){await ctx.answerCbQuery("Задание закрыто");return;}
+  task.participants=(task.participants||[]).filter(x=>String(x.userId)!==String(ctx.from.id));
+  task.declined=task.declined||[];
+  if(!task.declined.some(x=>String(x.userId)===String(ctx.from.id)))task.declined.push({userId:String(ctx.from.id),name:ctx.from.first_name||"Курьер",at:new Date().toISOString()});
+  await g40SaveState(state);await ctx.answerCbQuery("Пропуск сохранён");
+  await ctx.reply("⏭ Ты пропустил задание «"+task.title+"». "+(Number(task.entryFee)>0?"Обрати внимание: обещанный взнос в банк задания всё равно необходимо передать администратору.":""));
+});
+bot.action(/^g40_win:([A-Z0-9]+):(\d+)$/i,async ctx=>{
+  if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
+  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
+  if(!task){await ctx.answerCbQuery("Задание уже закрыто");return;}
+  const winner=(task.participants||[]).find(x=>String(x.userId)===ctx.match[2]);
+  if(!winner){await ctx.answerCbQuery("Участник не найден");return;}
+  task.status="completed";task.winnerId=winner.userId;task.winnerName=winner.name;task.closedAt=new Date().toISOString();
+  state.tasks=state.tasks.filter(x=>x.id!==task.id);state.taskArchive=state.taskArchive||[];state.taskArchive.push(task);
+  state.taskStats=state.taskStats||{};state.taskStats[winner.userId]=state.taskStats[winner.userId]||{name:winner.name,completed:0,lastCompletedAt:null};
+  state.taskStats[winner.userId].name=winner.name;state.taskStats[winner.userId].completed++;state.taskStats[winner.userId].lastCompletedAt=task.closedAt;
+  await g40SaveState(state);await ctx.answerCbQuery("Победитель подтверждён");
+  await ctx.reply("🏆 ЗАДАНИЕ ЗАВЕРШЕНО\n"+task.title+"\nПобедитель: "+winner.name+"\nНаграда: "+task.reward+"\nБанк: "+(Number(task.entryFee)||0)*(task.participants||[]).length+" грн");
+});
+bot.action(/^g40_task_help:([A-Z0-9]+)$/i,async ctx=>{
+  if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
+  await ctx.answerCbQuery();
+  await ctx.reply("Изменить: Изменить задание "+ctx.match[1]+" | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос\nУдалить: Удалить задание "+ctx.match[1]);
+});
+
+bot.action("g40_backup_create",async ctx=>{
+  if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
+  await ctx.answerCbQuery("Создаю копию…");
+  const file=await __globovetsBackupNow();
+  await ctx.reply("✅ Резервная копия создана:\n"+String(file||"готово").split(/[\\/]/).pop());
+});
+bot.action(/^g40_backup_restore:([a-zA-Z0-9._-]+\\.sqlite)$/,async ctx=>{
+  if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
+  await ctx.answerCbQuery("Начинаю восстановление");
+  await ctx.reply("♻️ Восстанавливаю базу из "+ctx.match[1]+". Бот остановится; после этого запусти его снова.");
+  await __globovetsRestoreBackup(ctx.match[1]);
 });
