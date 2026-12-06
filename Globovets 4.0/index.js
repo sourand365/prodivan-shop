@@ -168,7 +168,7 @@ async function start() {
   if (!fs.existsSync(legacyPath)) throw new Error("Не найден legacy.js.");
   const legacySource = fs.readFileSync(legacyPath, "utf8");
   const restoreBackup = async fileName => {
-    if (!/^[a-zA-Z0-9._-]+\\.sqlite$/.test(String(fileName))) throw new Error("Недопустимое имя резервной копии.");
+    if (!/^[a-zA-Z0-9._-]+\.sqlite$/.test(String(fileName))) throw new Error("Недопустимое имя резервной копии.");
     const source = path.join(BACKUP_DIR, String(fileName));
     if (!fs.existsSync(source)) throw new Error("Файл резервной копии не найден.");
     sqlite.pragma("wal_checkpoint(FULL)");
@@ -183,7 +183,7 @@ async function start() {
   new Function("bot", "db", "__globovetsZlib", "__globovetsSharp", "__globovetsBackupNow", "__globovetsListBackups", "__globovetsRestoreBackup", legacySource)(
     bot, db, require("node:zlib"), require("sharp"),
     makeBackup,
-    () => fs.readdirSync(BACKUP_DIR).filter(n => /^globovets-.*\\.sqlite$/.test(n)).map(n => ({name:n,time:fs.statSync(path.join(BACKUP_DIR,n)).mtimeMs})).sort((a,b)=>b.time-a.time),
+    () => fs.readdirSync(BACKUP_DIR).filter(n => /^globovets-.*\.sqlite$/.test(n)).map(n => ({name:n,time:fs.statSync(path.join(BACKUP_DIR,n)).mtimeMs})).sort((a,b)=>b.time-a.time),
     restoreBackup
   );
 
