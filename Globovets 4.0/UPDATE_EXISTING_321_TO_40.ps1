@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+# ASCII-ONLY IN-PLACE UPDATER V2
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 Write-Host ""
