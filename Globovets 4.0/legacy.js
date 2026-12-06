@@ -11427,9 +11427,9 @@ async function g40ShowTasks(ctx,edit=false) {
   const lines=["🎯 ЗАДАНИЯ","━━━━━━━━━━━━━━",active.length?"АКТИВНЫЕ:":"Активных заданий нет."];
   active.forEach(t=>lines.push("\n"+g40TaskText(t)));
   lines.push("\n📚 АРХИВ ("+archive.length+")");
-  archive.forEach(t=>lines.push("№"+t.id+" • "+t.title+" • "+(t.status==="completed"?"🏆 "+(t.winnerName||"победитель назначен"):"отменено")));
+  archive.forEach(t=>lines.push("№"+t.id+" • "+t.title+" • "+(t.status==="completed"?"🏆 "+(t.winnerName||"победитель назначен"):"отменено")+" • "+(t.closedAt?new Date(t.closedAt).toLocaleDateString("ru-RU"):"—")+" • награда: "+(t.reward||"—")+" • автор: "+(t.createdBy||"—")));
   if(isAdmin(ctx)) lines.push("\nДля создания: Создать задание | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос");
-  const keyboard={inline_keyboard:active.map(t=>[{text:"Открыть: "+String(t.title).slice(0,35),callback_data:"g40_task:"+t.id}]).concat(isAdmin(ctx)?[[{text:"➕ Создать задание",callback_data:"g40_task_create"}]]:[],[[{text:"⬅️ Главное меню",callback_data:"g40_menu"}]])};
+  const keyboard={inline_keyboard:active.map(t=>[{text:"Открыть: "+String(t.title).slice(0,35),callback_data:"g40_task:"+t.id}]).concat([[{text:"🏅 Рейтинг заданий",callback_data:"g40_task_rating"}]],isAdmin(ctx)?[[{text:"➕ Создать задание",callback_data:"g40_task_create"}]]:[],[[{text:"⬅️ Главное меню",callback_data:"g40_menu"}]])};
   if(edit && ctx.callbackQuery?.message) {
     try { await ctx.editMessageText(lines.join("\n"),{reply_markup:keyboard}); return; } catch {}
   }
@@ -11519,7 +11519,7 @@ bot.hears(/^изменить задание\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async c
   const fee=Number(p[5].replace(",","."));
   if(!Number.isFinite(fee)||fee<0)return ctx.reply("❌ Неверный взнос.");
   Object.assign(task,{title:p[1],conditions:p[2],reward:p[3],deadline:p[4],entryFee:Math.round(fee),updatedAt:new Date().toISOString()});
-  await g40SaveState(state);await ctx.reply("✅ Задание обновлено. Новые условия сохранены.");
+  await g40SaveState(state);await g40PublishTask(task);await ctx.reply("✅ Задание обновлено. Новые условия сохранены и опубликованы.");
 });
 bot.hears(/^удалить задание\s+([A-Z0-9]+)$/i,async ctx=>{
   if(!isAdmin(ctx))return ctx.reply("Нет доступа ❌");
@@ -11579,9 +11579,17 @@ bot.action("g40_backup_create",async ctx=>{
   const file=await __globovetsBackupNow();
   await ctx.reply("✅ Резервная копия создана:\n"+String(file||"готово").split(/[\\/]/).pop());
 });
-bot.action(/^g40_backup_restore:([a-zA-Z0-9._-]+\\.sqlite)$/,async ctx=>{
+bot.action(/^g40_backup_restore:([a-zA-Z0-9._-]+\.sqlite)$/,async ctx=>{
   if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
   await ctx.answerCbQuery("Начинаю восстановление");
   await ctx.reply("♻️ Восстанавливаю базу из "+ctx.match[1]+". Бот остановится; после этого запусти его снова.");
   await __globovetsRestoreBackup(ctx.match[1]);
 });
+
+async function g40ShowTaskRating(ctx) {
+  const state=await g40GetState(),rows=Object.entries(state.taskStats||{}).map(([id,x])=>({id,name:x.name||state.users?.[id]?.name||id,completed:Number(x.completed)||0,last:x.lastCompletedAt||""}));
+  rows.sort((a,b)=>b.completed-a.completed || (a.last&&b.last?a.last.localeCompare(b.last):a.last? -1:b.last?1:0));
+  const body=rows.slice(0,20).map((x,i)=>(i+1)+". "+x.name+" — "+x.completed+" выполнено").join("\n");
+  await ctx.reply("🏅 РЕЙТИНГ ЗАДАНИЙ\n━━━━━━━━━━━━━━\n"+(body||"Пока нет завершённых заданий.")+"\n\nПри равном количестве выше тот, у кого последнее выполнение было раньше.");
+}
+bot.action("g40_task_rating",async ctx=>{await ctx.answerCbQuery();await g40ShowTaskRating(ctx);});
