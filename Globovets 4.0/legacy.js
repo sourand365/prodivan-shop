@@ -8093,7 +8093,7 @@ async function finalEarningsShowPeriod(
         ["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]
       ];
       const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.0");
-      await ctx.replyWithPhoto({source:card},{caption:text});
+      await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:{inline_keyboard:[[{text:"⬅️ Предыдущая",callback_data:`final_period_prev:${period}:${data.currentKey}:mine`},{text:"Следующая ➡️",callback_data:`final_period_next:${period}:${data.currentKey}:mine`}]]}});
       return;
     }
 
@@ -8392,27 +8392,19 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
     );
   }
 
-  await ctx.editMessageText(
-    text,
-    {
-      reply_markup: {
-        inline_keyboard: [[
-          {
-            text:
-              "⬅️ Предыдущая",
-            callback_data:
-              `final_period_prev:${period}:${key}:${mode}`
-          },
-          {
-            text:
-              "Следующая ➡️",
-            callback_data:
-              `final_period_next:${period}:${key}:${mode}`
-          }
-        ]]
-      }
-    }
-  );
+  const periodKeyboard = { inline_keyboard: [[
+    { text: "⬅️ Предыдущая", callback_data: `final_period_prev:${period}:${key}:${mode}` },
+    { text: "Следующая ➡️", callback_data: `final_period_next:${period}:${key}:${mode}` }
+  ]] };
+  if (mode === "mine") {
+    const mine = data.find(x => String(x.userId) === userId) || {glovo:0,bolt:0,bolttr:0,ipost:0,personal:0,floors:0,tea:0,quests:0,total:0};
+    const average = await v3AverageForPeriod(userId,period,key);
+    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]];
+    const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.0");
+    await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:periodKeyboard});
+    return;
+  }
+  await ctx.editMessageText(text,{reply_markup:periodKeyboard});
 }
 
 
@@ -10126,8 +10118,14 @@ async function v3Calendar(ctx, monthInput) {
   const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(width,0);ihdr.writeUInt32BE(height,4);ihdr[8]=8;ihdr[9]=6;
   const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",ihdr),chunk("IDAT",__globovetsZlib.deflateSync(raw)),chunk("IEND",Buffer.alloc(0))]);
   const caption="🗓 Календарь заработка "+String(month).padStart(2,"0")+"."+year+"\n💰 Итого: "+total+" грн | 📅 Рабочих дней: "+workdays+" | 📊 Среднее: "+(workdays?Math.round(total/workdays):0)+" грн";
-  await ctx.replyWithPhoto({source:png},{caption});
+  const previous = new Date(Date.UTC(year,month-2,1)), next = new Date(Date.UTC(year,month,1));
+  const monthKey = d => d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");
+  await ctx.replyWithPhoto({source:png},{caption,reply_markup:{inline_keyboard:[[
+    {text:"⬅️ "+monthKey(previous),callback_data:"g40_cal:"+monthKey(previous)},
+    {text:monthKey(next)+" ➡️",callback_data:"g40_cal:"+monthKey(next)}
+  ]] }});
 }
+bot.action(/^g40_cal:(\d{4}-\d{2})$/,async ctx=>{await ctx.answerCbQuery();await v3Calendar(ctx,ctx.match[1]);});
 bot.hears(/^календарь(?:\s+(\d{4}[.-]\d{2}))?$/i, async ctx => v3Calendar(ctx,ctx.match[1]));
 
 // Исторический формат: Мой месяц 2026.10
@@ -11272,7 +11270,7 @@ async function v3AdminShow(ctx, section = "menu", edit = false) {
   } else if (section === "settings") {
     text += "\n\n⚙️ ПАРАМЕТРЫ БОТА\nЧасовой пояс: " + TIMEZONE + "\nАдминистраторы: " + ADMIN_IDS.join(", ") + "\nЧат(ы) дневных отчётов: " + ([...(state.goalReportChatIds||[]),state.goalReportChatId].filter(Boolean).join(", ") || "не настроены") + "\nЛимит таблицы: " + MAX_PEOPLE_PER_DAY + " человека в день.";
   }
-  if (section !== "menu" && section !== "achievements") keyboard = { inline_keyboard: [[{ text: "⬅️ В админ-панель", callback_data: "v3_admin_menu" }]] };
+  if (section !== "menu" && section !== "achievements" && section !== "backups") keyboard = { inline_keyboard: [[{ text: "⬅️ В админ-панель", callback_data: "v3_admin_menu" }]] };
   if (edit) {
     try { await ctx.editMessageText(text,{reply_markup:keyboard}); }
     catch { await ctx.reply(text,{reply_markup:keyboard}); }
@@ -11468,8 +11466,19 @@ bot.action(/^g40_menu_(earn|stats|ratings|ach|settings)$/,async ctx=>{
 bot.action("g40_profile",async ctx=>{await ctx.answerCbQuery();await g40ShowProfile(ctx);});
 bot.action("g40_bestdays",async ctx=>{await ctx.answerCbQuery();await g40ShowBestDays(ctx);});
 bot.action("g40_tasks",async ctx=>{await ctx.answerCbQuery();await g40ShowTasks(ctx);});
-bot.action("g40_achievements",async ctx=>{await ctx.answerCbQuery();await ctx.reply("🏅 Используй команду «Достижения».");});
-bot.action("g40_myach",async ctx=>{await ctx.answerCbQuery();await ctx.reply("🏅 Используй команду «Мои достижения».");});
+bot.action("g40_achievements",async ctx=>{
+  await ctx.answerCbQuery();
+  const state=await v3LoadEarningsState(),earned=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id));
+  const ordinary=V3_ACHIEVEMENTS.map((x,i)=>{const a=earned.find(y=>y.achievementId===x.id);return (i+1)+". "+(a?"🏅 ":"🔒 ")+x.name+(a?" — "+v3AchievementDate(a):"");});
+  const hidden=V3_SECRET_ACHIEVEMENTS.filter(x=>earned.some(a=>a.achievementId===x.id)).length;
+  await ctx.reply("🏅 ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+ordinary.join("\n")+"\n\n🟣 Скрытые: "+hidden+"/"+V3_SECRET_ACHIEVEMENTS.length,{reply_markup:{inline_keyboard:[[{"text":"Мои достижения","callback_data":"g40_myach"}],[{"text":"⬅️ Главное меню","callback_data":"g40_menu"}]]}});
+});
+bot.action("g40_myach",async ctx=>{
+  await ctx.answerCbQuery();
+  const state=await v3LoadEarningsState(),mine=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id)).sort((a,b)=>String(b.earnedAt).localeCompare(String(a.earnedAt)));
+  const lines=mine.map((x,i)=>(i+1)+". "+(v3AchievementGetMeta(x.achievementId)?.name||x.achievementId)+" — "+v3AchievementDate(x));
+  await ctx.reply("🏆 МОИ ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+(lines.join("\n")||"Пока нет полученных наград."));
+});
 bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
 bot.action("g40_myday",async ctx=>{
   await ctx.answerCbQuery();
@@ -11490,7 +11499,7 @@ bot.action("g40_topday",async ctx=>{
 });
 bot.action("g40_topweek",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","top");});
 bot.action("g40_topmonth",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","top");});
-bot.action("g40_toptea",async ctx=>{await ctx.answerCbQuery();await ctx.reply("Используй команду «Топ чай».");});
+bot.action("g40_toptea",async ctx=>{await ctx.answerCbQuery();await finalTeaTop(ctx,"day");});
 
 bot.action("g40_task_create",async ctx=>{
   await ctx.answerCbQuery();
