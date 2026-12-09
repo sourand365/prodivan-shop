@@ -11402,6 +11402,7 @@ async function g40GetState() {
   data.menuMessages = data.menuMessages || {};
 
   // Однократная миграция старых заданий: все исходные поля и денежный банк сохраняются.
+  let didMigrate = false;
   if (!data.challengeSystemV1) {
     for (const task of data.tasks) {
       if (task.status !== "active") continue;
@@ -11419,7 +11420,17 @@ async function g40GetState() {
       task.reportedSlots = Array.isArray(task.reportedSlots) ? task.reportedSlots : [];
     }
     data.challengeSystemV1 = true;
+    didMigrate = true;
     await g40SaveState(data);
+  }
+  // Старое задание не хранило ID сообщения: публикуем его карточку в новом формате.
+  if (didMigrate) {
+    for (const task of data.tasks) {
+      if (task.status === "active" && !task.publicMessageId) {
+        try { await g40PublishTask(task); }
+        catch (error) { console.warn("Не удалось перепубликовать перенесённый челлендж:",error.message||error); }
+      }
+    }
   }
   return data;
 }
@@ -11535,14 +11546,14 @@ async function g40ShowTasks(ctx, edit=false) {
   }
   lines.push("\n📚 АРХИВ ("+(state.taskArchive||[]).length+")");
   archive.forEach(t=>lines.push("№"+t.id+" • "+t.title+" • "+(t.status==="completed"?"🏆 "+(t.winnerName||"победитель выбран"):"🚫 отменён")+" • "+(t.closedAt?new Date(t.closedAt).toLocaleDateString("ru-RU"):"—")));
-  if (isAdmin(ctx) && !active.length && !waiting.length) lines.push("\nСоздать: Создать челлендж | Название | Условия | Награда | Взнос");
+  if (isAdmin(ctx) && !active.length) lines.push("\nСоздать: Создать челлендж | Название | Условия | Награда | Взнос");
   const keyboard = {
     inline_keyboard:
       active.map(t=>[{text:"Открыть: "+String(t.title).slice(0,35),callback_data:"g40_task:"+t.id}])
       .concat(waiting.map(t=>[{text:"🏆 Выбрать победителя: "+String(t.title).slice(0,25),callback_data:"g40_challenge_pick:"+t.id}]))
       .concat([
         [{text:"📚 Архив",callback_data:"g40_challenge_archive"},{text:"🏅 Победители",callback_data:"g40_task_rating"}],
-        isAdmin(ctx)&&!active.length&&!waiting.length?[{text:"➕ Создать челлендж",callback_data:"g40_task_create"}]:[],
+        isAdmin(ctx)&&!active.length?[{text:"➕ Создать челлендж",callback_data:"g40_task_create"}]:[],
         [{text:"⬅️ Главное меню",callback_data:"g40_menu"}]
       ].filter(row=>row.length))
   };
@@ -11826,8 +11837,8 @@ bot.action("g40_task_create",async ctx=>{
   await ctx.answerCbQuery();
   if (!isAdmin(ctx)) return;
   const state = await g40GetState();
-  if ((state.tasks||[]).some(x=>x.status==="active") || (state.taskArchive||[]).some(x=>x.status==="awaiting_winner")) {
-    return ctx.reply("Сначала заверши выбор победителя предыдущего челленджа.");
+  if ((state.tasks||[]).some(x=>x.status==="active")) {
+    return ctx.reply("Сначала дождись завершения активного челленджа.");
   }
   await ctx.reply("Создание челленджа:\nСоздать челлендж | Название | Условия | Награда | Взнос\nПример: Создать челлендж | Кто сделает больше заказов? | Считаем количество заказов | 500 грн | 100");
 });
@@ -11841,9 +11852,11 @@ bot.hears(/^создать челлендж\s*\|\s*(.+)$/i,async ctx=>{
   const fee = parts[4] ? Number(parts[4].replace(",",".")) : 0;
   if (!Number.isFinite(fee) || fee<0) return ctx.reply("❌ Проверь сумму взноса.");
   const state = await g40GetState();
-  if ((state.tasks||[]).some(x=>x.status==="active") || (state.taskArchive||[]).some(x=>x.status==="awaiting_winner")) {
-    return ctx.reply("❌ Уже есть незавершённый челлендж. Сначала выбери победителя предыдущего.");
+  if ((state.tasks||[]).some(x=>x.status==="active")) {
+    return ctx.reply("❌ Уже есть активный челлендж.");
   }
+  const clock = g40KyivClock();
+  if (clock.hour===23 && clock.minute>=30) return ctx.reply("Новый челлендж можно создать завтра: сегодня уже наступило время завершения.");
   const id = Date.now().toString(36).toUpperCase();
   const task = {
     id,type:"challenge",title:parts[1],conditions:parts[2],reward,
