@@ -41,7 +41,7 @@ try {
         throw "Downloaded legacy.js failed size validation."
     }
     $source = Get-Content -LiteralPath $download -Raw
-    if (-not $source.Contains("SendMessage(chatId,message)") -or -not $source.Contains("GROUP") ) {
+    if (-not $source.Contains("SendMessage(chatId,message)") -or -not $source.Contains("Не найден общий чат") ) {
         throw "Downloaded legacy.js did not pass patch validation."
     }
 
