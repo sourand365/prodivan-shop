@@ -11647,18 +11647,27 @@ async function g40ShowWinnerPicker(ctx, challengeId) {
   keyboard.push([{text:"⬅️ К челленджам",callback_data:"g40_tasks"}]);
   await ctx.reply("Выбери победителя челленджа «"+task.title+"»:",{reply_markup:{inline_keyboard:keyboard}});
 }
-async function g40NotifyChallengeScore(ctx, task, userId) {
+async function g40NotifyChallengeScore(ctx, task, userId, change) {
   const ranking = g40ChallengeRanking(task);
   const index = ranking.findIndex(x=>String(x.userId)===String(userId));
   const score = g40ChallengeScore(task,userId);
-  const message = "✅ Результат обновлён!\nТвой результат: "+score+
-    "\nТекущее место: "+(index<0?"—":index+1)+
-    "\nЧеллендж: "+task.title;
+  const person = (task.participants||[]).find(x=>String(x.userId)===String(userId));
+  const name = person?.name || ctx.from?.username || ctx.from?.first_name || "Участник";
+  const action = change==="minus" ? "убрал 1 балл" : "добавил 1 балл";
+  const message = "🏆 "+name+" "+action+".\n"+
+    "Текущий счёт: "+score+"\n"+
+    "Место в рейтинге: "+(index<0?"—":index+1)+"\n"+
+    "Челлендж: "+task.title;
   try {
-    if (ctx.chat?.type==="private") await ctx.reply(message);
-    else await bot.telegram.sendMessage(String(userId),message);
+    const session = await db.collection("courier-session-booking").findOne({key:"main"});
+    const chatId = task.publicChatId || (ctx.chat && (ctx.chat.type==="group" || ctx.chat.type==="supergroup") ? ctx.chat.id : null) || session?.data?.lastGroupChatId;
+    if (!chatId) {
+      console.warn("Не найден общий чат для уведомления о результате челленджа.");
+      return;
+    }
+    await bot.telegram.sendMessage(chatId,message);
   } catch (error) {
-    await ctx.reply("Не могу написать тебе в личку. Открой бота и нажми /start, чтобы получать личные подтверждения.");
+    console.error("Не удалось отправить результат челленджа в общий чат:",error.message||error);
   }
 }
 async function g40FinishChallenge(task, state, clock) {
@@ -11819,7 +11828,7 @@ bot.hears(/^зад\+$/i,async ctx=>{
   person.hasScored = true;
   person.lastScoreAt = new Date().toISOString();
   await g40SaveState(state);
-  await g40NotifyChallengeScore(ctx,task,uid);
+  await g40NotifyChallengeScore(ctx,task,uid,"plus");
 });
 bot.hears(/^зад-$/i,async ctx=>{
   const state = await g40GetState();
@@ -11833,7 +11842,7 @@ bot.hears(/^зад-$/i,async ctx=>{
   task.scores[uid] = current-1;
   person.lastScoreAt = new Date().toISOString();
   await g40SaveState(state);
-  await g40NotifyChallengeScore(ctx,task,uid);
+  await g40NotifyChallengeScore(ctx,task,uid,"minus");
 });
 bot.action("g40_challenge_archive",async ctx=>{await ctx.answerCbQuery();await g40ShowChallengeArchive(ctx);});
 bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.0.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
