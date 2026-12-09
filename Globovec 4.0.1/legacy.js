@@ -11717,6 +11717,64 @@ async function g40ChallengeTick() {
 setInterval(g40ChallengeTick, 30*1000);
 setTimeout(g40ChallengeTick, 8000);
 
+bot.hears(/^меню$/i,async ctx=>{
+  const state=await g40GetState(),chatId=String(ctx.chat.id),oldId=state.menuMessages?.[chatId];
+  if(!state.menuMessages)state.menuMessages={};
+  if(oldId){
+    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.0.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
+  }
+  const sent=await ctx.reply("🏍 GLOBOVETS 4.0.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
+  state.menuMessages[chatId]=sent.message_id;
+  await g40SaveState(state);
+});
+
+bot.hears(/^лучшие дни$/i,async ctx=>g40ShowBestDays(ctx));
+bot.hears(/^профиль$/i,async ctx=>g40ShowProfile(ctx));
+
+bot.action(/^g40_menu_(earn|stats|ratings|ach|settings)$/,async ctx=>{
+  await ctx.answerCbQuery();
+  const section=ctx.match[1];
+  const title={earn:"💰 ЗАРАБОТОК",stats:"📊 МОЯ СТАТИСТИКА",ratings:"🏆 РЕЙТИНГИ",ach:"🏅 ДОСТИЖЕНИЯ",settings:"⚙️ НАСТРОЙКИ"}[section];
+  await ctx.editMessageText(title+"\nВыбери подраздел:",{reply_markup:g40SubMenu(section)});
+});
+bot.action("g40_profile",async ctx=>{await ctx.answerCbQuery();await g40ShowProfile(ctx);});
+bot.action("g40_bestdays",async ctx=>{await ctx.answerCbQuery();await g40ShowBestDays(ctx);});
+bot.action("g40_achievements",async ctx=>{
+  await ctx.answerCbQuery();
+  const state=await v3LoadEarningsState(),earned=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id));
+  const ordinary=V3_ACHIEVEMENTS.map((x,i)=>{const a=earned.find(y=>y.achievementId===x.id);return (i+1)+". "+(a?"🏅 ":"🔒 ")+x.name+(a?" — "+v3AchievementDate(a):"");});
+  const hidden=V3_SECRET_ACHIEVEMENTS.filter(x=>earned.some(a=>a.achievementId===x.id)).length;
+  await ctx.reply("🏅 ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+ordinary.join("\n")+"\n\n🟣 Скрытые: "+hidden+"/"+V3_SECRET_ACHIEVEMENTS.length,{reply_markup:{inline_keyboard:[[{"text":"Мои достижения","callback_data":"g40_myach"}],[{"text":"⬅️ Главное меню","callback_data":"g40_menu"}]]}});
+});
+bot.action("g40_myach",async ctx=>{
+  await ctx.answerCbQuery();
+  const state=await v3LoadEarningsState(),mine=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id)).sort((a,b)=>String(b.earnedAt).localeCompare(String(a.earnedAt)));
+  const lines=mine.map((x,i)=>(i+1)+". "+(v3AchievementGetMeta(x.achievementId)?.name||x.achievementId)+" — "+v3AchievementDate(x));
+  await ctx.reply("🏆 МОИ ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+(lines.join("\n")||"Пока нет полученных наград."));
+});
+bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
+bot.action("g40_myday",async ctx=>{
+  await ctx.answerCbQuery();
+  const userId=String(ctx.from.id),dateKey=finalEarningsToday(),report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
+  const goal=state.goals?.day?.[userId],target=goal?.dateKey===v3DateISO(dateKey)?Number(goal.target)||0:0;
+  const entries=await finalEarningsBuildDay(dateKey),idx=entries.findIndex(x=>String(x.userId)===userId);
+  const title=(state.titles&&Object.entries(state.titles).find(([,v])=>(v.holders||[]).some(h=>String(h.userId)===userId)));
+  const png=await v3BuildMyDayCard(report,finalEarningsDotDate(finalEarningsParseDate(dateKey)),title?(V3_TITLES.find(x=>x.id===title[0])?.name||"КУРЬЕР"):"КУРЬЕР НА ЛИНИИ",idx<0?"—":idx+1,target);
+  await ctx.replyWithPhoto({source:png},{caption:"💰 МОЙ ДЕНЬ"});
+});
+bot.action("g40_week",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","mine");});
+bot.action("g40_month",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","mine");});
+bot.action("g40_calendar",async ctx=>{await ctx.answerCbQuery();await v3Calendar(ctx,null);});
+bot.action("g40_topday",async ctx=>{
+  await ctx.answerCbQuery();
+  const rows=await finalEarningsBuildDay(finalEarningsToday());
+  await ctx.reply("🏆 ТОП ДНЯ\n━━━━━━━━━━━━━━\n"+(rows.length?rows.map((x,i)=>(i+1)+". "+x.name+" — "+x.total+" грн").join("\n"):"Данных пока нет."));
+});
+bot.action("g40_topweek",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","top");});
+bot.action("g40_topmonth",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","top");});
+bot.action("g40_toptea",async ctx=>{await ctx.answerCbQuery();await finalTeaTop(ctx,"day");});
+
+
 bot.hears(/^(?:челленджи|задания)$/i,async ctx=>g40ShowTasks(ctx));
 bot.hears(/^архив$/i,async ctx=>g40ShowChallengeArchive(ctx));
 bot.hears(/^мой результат$/i,async ctx=>{
