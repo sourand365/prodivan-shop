@@ -190,7 +190,7 @@ async function start() {
   );
 
   await bot.launch();
-  console.log("Глобовец 4.0 запущен. База:", DB_PATH);
+  console.log("Глобовец 4.0.1 запущен. База:", DB_PATH);
   console.log("Для остановки нажми Ctrl+C.");
   makeBackup();
   setInterval(makeBackup, 24 * 60 * 60 * 1000);
