@@ -11375,7 +11375,7 @@ function g40MainMenuKeyboard() {
     [{text:"💰 Заработок",callback_data:"g40_menu_earn"}],
     [{text:"📊 Моя статистика",callback_data:"g40_menu_stats"}],
     [{text:"🏆 Рейтинги",callback_data:"g40_menu_ratings"}],
-    [{text:"🎯 Задания",callback_data:"g40_tasks"}],
+    [{text:"🏆 Челленджи",callback_data:"g40_tasks"}],
     [{text:"🏅 Достижения",callback_data:"g40_menu_ach"}],
     [{text:"👤 Профиль",callback_data:"g40_profile"}],
     [{text:"⚙️ Настройки",callback_data:"g40_menu_settings"}]
@@ -11392,194 +11392,517 @@ function g40SubMenu(section) {
   return {inline_keyboard:[...(rows[section]||[]),[{text:"⬅️ Главное меню",callback_data:"g40_menu"}]]};
 }
 
+
 async function g40GetState() {
   const row = await db.collection("globovets-40").findOne({key:"main"});
-  return row?.data || {tasks:[],taskArchive:[],taskStats:{},menuMessages:{}};
+  const data = row?.data || {tasks:[],taskArchive:[],taskStats:{},menuMessages:{}};
+  data.tasks = Array.isArray(data.tasks) ? data.tasks : [];
+  data.taskArchive = Array.isArray(data.taskArchive) ? data.taskArchive : [];
+  data.taskStats = data.taskStats || {};
+  data.menuMessages = data.menuMessages || {};
+
+  // Однократная миграция старых заданий: все исходные поля и денежный банк сохраняются.
+  if (!data.challengeSystemV1) {
+    for (const task of data.tasks) {
+      if (task.status !== "active") continue;
+      task.type = "challenge";
+      task.dayKey = task.dayKey || getDateKey(getNowKyiv());
+      task.scores = task.scores || {};
+      task.hasScoredBy = task.hasScoredBy || {};
+      task.participants = Array.isArray(task.participants) ? task.participants : [];
+      for (const person of task.participants) {
+        const uid = String(person.userId);
+        const score = Math.max(0, Number(task.scores[uid] ?? person.score ?? person.count) || 0);
+        task.scores[uid] = score;
+        if (score > 0 || person.hasScored) task.hasScoredBy[uid] = true;
+      }
+      task.reportedSlots = Array.isArray(task.reportedSlots) ? task.reportedSlots : [];
+    }
+    data.challengeSystemV1 = true;
+    await g40SaveState(data);
+  }
+  return data;
 }
 async function g40SaveState(data) {
   await db.collection("globovets-40").updateOne({key:"main"},{$set:{key:"main",data,updatedAt:new Date()}},{upsert:true});
 }
-function g40TaskText(task) {
-  const people = task.participants || [];
-  const fee = Number(task.entryFee)||0;
-  return "🎯 ЗАДАНИЕ №"+task.id+"\n"+task.title+"\n━━━━━━━━━━━━━━\n"+
-    "📌 Условия: "+task.conditions+"\n🎁 Награда: "+task.reward+"\n⏳ Срок: "+task.deadline+
-    "\n👥 Участники ("+people.length+"): "+(people.length?people.map(x=>x.name).join(", "):"пока нет")+
-    "\n💰 Взнос: "+fee+" грн • Банк: "+(fee*people.length)+" грн"+
-    (task.status==="active"?"\n\nВыбери действие ниже.":"\n\nСтатус: "+(task.status==="completed"?"завершено":"отменено")+
-      (task.winnerName?"\n🏆 Победитель: "+task.winnerName:""));
+function g40KyivClock() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone:"Europe/Kyiv", year:"numeric", month:"2-digit", day:"2-digit",
+    hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+  }).formatToParts(new Date());
+  const p = {};
+  for (const part of parts) if (part.type !== "literal") p[part.type] = part.value;
+  return {
+    dayKey: p.year + "-" + p.month + "-" + p.day,
+    hour: Number(p.hour),
+    minute: Number(p.minute)
+  };
 }
-function g40TaskKeyboard(task,admin) {
-  const rows=[];
-  if(task.status==="active") rows.push([{text:"✅ Участвовать",callback_data:"g40_join:"+task.id},{text:"⏭ Пропустить",callback_data:"g40_skip:"+task.id}]);
-  if(admin && task.status==="active") {
-    for(const p of (task.participants||[])) rows.push([{text:"🏆 Победитель: "+String(p.name).slice(0,30),callback_data:"g40_win:"+task.id+":"+p.userId}]);
-    rows.push([{text:"✏️ Как изменить / удалить",callback_data:"g40_task_help:"+task.id}]);
+function g40ChallengeScore(task, userId) {
+  return Math.max(0, Number(task.scores?.[String(userId)]) || 0);
+}
+function g40ChallengeRanking(task) {
+  return (task.participants || []).map(person => ({
+    userId:String(person.userId),
+    name:person.name || "Курьер",
+    score:g40ChallengeScore(task, person.userId),
+    joinedAt:person.joinedAt || ""
+  })).sort((a,b) => b.score-a.score || String(a.joinedAt).localeCompare(String(b.joinedAt)) || a.name.localeCompare(b.name,"ru"));
+}
+function g40ChallengeBank(task) {
+  return (Number(task.entryFee)||0) * ((task.participants||[]).length);
+}
+function g40ChallengeText(task) {
+  const ranking = g40ChallengeRanking(task);
+  const people = ranking.length ? ranking.map((p,i)=>(i+1)+". "+p.name+" — "+p.score).join("\n") : "Пока никто не участвует.";
+  return "🏆 ЧЕЛЛЕНДЖ №"+task.id+"\n"+task.title+"\n━━━━━━━━━━━━━━\n"+
+    "📌 Условие: "+(task.conditions||"—")+
+    "\n🎁 Награда: "+(task.reward||"—")+
+    "\n⏰ Завершение: 23:30 (Киев)\n"+
+    "👥 Участники: "+ranking.length+"\n\n"+
+    "📊 ТЕКУЩИЙ РЕЙТИНГ\n"+people+
+    "\n\n💰 Взнос: "+(Number(task.entryFee)||0)+" грн • Банк: "+g40ChallengeBank(task)+" грн"+
+    (task.status==="active"?"\n\nНажми «Участвовать», чтобы присоединиться.":"\n\nСтатус: "+(task.status==="completed"?"завершён":"отменён"));
+}
+function g40ChallengeKeyboard(task, admin) {
+  const rows = [];
+  if (task.status === "active") rows.push([
+    {text:"✅ Участвовать",callback_data:"g40_join:"+task.id},
+    {text:"⏭ Пропустить",callback_data:"g40_skip:"+task.id}
+  ]);
+  if (admin && task.status === "active") rows.push([{text:"✏️ Изменить / отменить",callback_data:"g40_task_help:"+task.id}]);
+  if (task.status === "awaiting_winner" || task.status === "completed") {
+    if (admin) rows.push([{text:task.winnerId?"🔄 Изменить победителя":"🏆 Выбрать победителя",callback_data:"g40_challenge_pick:"+task.id}]);
   }
-  rows.push([{text:"⬅️ К заданиям",callback_data:"g40_tasks"}]);
+  rows.push([{text:"⬅️ К челленджам",callback_data:"g40_tasks"}]);
   return {inline_keyboard:rows};
 }
-async function g40ShowTasks(ctx,edit=false) {
-  const state=await g40GetState(), active=(state.tasks||[]).filter(x=>x.status==="active");
-  const archive=(state.taskArchive||[]).slice(-10).reverse();
-  const lines=["🎯 ЗАДАНИЯ","━━━━━━━━━━━━━━",active.length?"АКТИВНЫЕ:":"Активных заданий нет."];
-  active.forEach(t=>lines.push("\n"+g40TaskText(t)));
-  lines.push("\n📚 АРХИВ ("+archive.length+")");
-  archive.forEach(t=>lines.push("№"+t.id+" • "+t.title+" • "+(t.status==="completed"?"🏆 "+(t.winnerName||"победитель назначен"):"отменено")+" • "+(t.closedAt?new Date(t.closedAt).toLocaleDateString("ru-RU"):"—")+" • награда: "+(t.reward||"—")+" • автор: "+(t.createdBy||"—")));
-  if(isAdmin(ctx)) lines.push("\nДля создания: Создать задание | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос");
-  const keyboard={inline_keyboard:active.map(t=>[{text:"Открыть: "+String(t.title).slice(0,35),callback_data:"g40_task:"+t.id}]).concat([[{text:"🏅 Рейтинг заданий",callback_data:"g40_task_rating"}]],isAdmin(ctx)?[[{text:"➕ Создать задание",callback_data:"g40_task_create"}]]:[],[[{text:"⬅️ Главное меню",callback_data:"g40_menu"}]])};
-  if(edit && ctx.callbackQuery?.message) {
+function g40ChallengeFinalText(task) {
+  const ranking = g40ChallengeRanking(task);
+  const rows = ranking.length ? ranking.map((p,i)=>(i+1)+". "+p.name+" — "+p.score).join("\n") : "Участников не было.";
+  if (task.status === "cancelled") {
+    return "🚫 ЧЕЛЛЕНДЖ ОТМЕНЁН\n"+task.title+"\n━━━━━━━━━━━━━━\nНикто не набрал ни одного балла.\n\nИтоговый рейтинг:\n"+rows;
+  }
+  return (task.winnerId?"🏆 ИТОГИ ЧЕЛЛЕНДЖА":"⏳ ЧЕЛЛЕНДЖ ЗАВЕРШЁН")+
+    "\n"+task.title+"\n━━━━━━━━━━━━━━\n"+
+    (task.winnerId?"Победитель: "+(task.winnerName||"—"):"Администратор ещё не выбрал победителя.")+
+    "\n\n📊 ПОЛНЫЙ РЕЙТИНГ\n"+rows+
+    "\n\n🎁 Награда: "+(task.reward||"—")+
+    "\n💰 Банк: "+g40ChallengeBank(task)+" грн";
+}
+function g40ChallengeFinalKeyboard(task) {
+  return {inline_keyboard:task.status==="cancelled"?[]:[[
+    {text:task.winnerId?"🔄 Изменить победителя":"🏆 Выбрать победителя",callback_data:"g40_challenge_pick:"+task.id}
+  ]]};
+}
+async function g40PublishTask(task) {
+  const session = await db.collection("courier-session-booking").findOne({key:"main"});
+  const chatId = session?.data?.lastGroupChatId;
+  if (!chatId) return;
+  const sent = await bot.telegram.sendMessage(chatId,g40ChallengeText(task),{reply_markup:g40ChallengeKeyboard(task,false)});
+  task.publicChatId = String(chatId);
+  task.publicMessageId = sent.message_id;
+  const state = await g40GetState();
+  const stored = (state.tasks||[]).find(x=>x.id===task.id);
+  if (stored) {
+    stored.publicChatId = task.publicChatId;
+    stored.publicMessageId = task.publicMessageId;
+    await g40SaveState(state);
+  }
+}
+async function g40RefreshChallengePost(task) {
+  if (!task.publicChatId || !task.publicMessageId) return;
+  try {
+    await bot.telegram.editMessageText(
+      Number(task.publicChatId), task.publicMessageId, undefined,
+      g40ChallengeText(task), {reply_markup:g40ChallengeKeyboard(task,false)}
+    );
+  } catch (error) {
+    console.warn("Не удалось обновить сообщение челленджа:",error.message||error);
+  }
+}
+async function g40ShowTasks(ctx, edit=false) {
+  const state = await g40GetState();
+  const active = (state.tasks||[]).filter(x=>x.status==="active");
+  const waiting = (state.taskArchive||[]).filter(x=>x.status==="awaiting_winner");
+  const archive = (state.taskArchive||[]).filter(x=>x.status!=="awaiting_winner").slice(-10).reverse();
+  const lines = ["🏆 ЧЕЛЛЕНДЖИ","━━━━━━━━━━━━━━",active.length?"АКТИВНЫЙ ЧЕЛЛЕНДЖ:":"Активного челленджа нет."];
+  active.forEach(t=>lines.push("\n"+g40ChallengeText(t)));
+  if (waiting.length) {
+    lines.push("\n⏳ ОЖИДАЕТ ВЫБОРА ПОБЕДИТЕЛЯ:");
+    waiting.forEach(t=>lines.push(t.title+" • участников: "+(t.participants||[]).length));
+  }
+  lines.push("\n📚 АРХИВ ("+(state.taskArchive||[]).length+")");
+  archive.forEach(t=>lines.push("№"+t.id+" • "+t.title+" • "+(t.status==="completed"?"🏆 "+(t.winnerName||"победитель выбран"):"🚫 отменён")+" • "+(t.closedAt?new Date(t.closedAt).toLocaleDateString("ru-RU"):"—")));
+  if (isAdmin(ctx) && !active.length && !waiting.length) lines.push("\nСоздать: Создать челлендж | Название | Условия | Награда | Взнос");
+  const keyboard = {
+    inline_keyboard:
+      active.map(t=>[{text:"Открыть: "+String(t.title).slice(0,35),callback_data:"g40_task:"+t.id}])
+      .concat(waiting.map(t=>[{text:"🏆 Выбрать победителя: "+String(t.title).slice(0,25),callback_data:"g40_challenge_pick:"+t.id}]))
+      .concat([
+        [{text:"📚 Архив",callback_data:"g40_challenge_archive"},{text:"🏅 Победители",callback_data:"g40_task_rating"}],
+        isAdmin(ctx)&&!active.length&&!waiting.length?[{text:"➕ Создать челлендж",callback_data:"g40_task_create"}]:[],
+        [{text:"⬅️ Главное меню",callback_data:"g40_menu"}]
+      ].filter(row=>row.length))
+  };
+  if (edit && ctx.callbackQuery?.message) {
     try { await ctx.editMessageText(lines.join("\n"),{reply_markup:keyboard}); return; } catch {}
   }
   await ctx.reply(lines.join("\n"),{reply_markup:keyboard});
 }
-
-async function g40PublishTask(task) {
-  const session=await db.collection("courier-session-booking").findOne({key:"main"});
-  const chatId=session?.data?.lastGroupChatId;
-  if(!chatId) return;
-  await bot.telegram.sendMessage(chatId,g40TaskText(task),{reply_markup:g40TaskKeyboard(task,false)});
-}
-
-bot.hears(/^меню$/i,async ctx=>{
-  const state=await g40GetState(),chatId=String(ctx.chat.id),oldId=state.menuMessages?.[chatId];
-  if(!state.menuMessages)state.menuMessages={};
-  if(oldId){
-    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
+async function g40ShowChallengeArchive(ctx) {
+  const state = await g40GetState();
+  const archive = (state.taskArchive||[]).slice().reverse();
+  const lines = ["📚 АРХИВ ЧЕЛЛЕНДЖЕЙ","━━━━━━━━━━━━━━"];
+  if (!archive.length) lines.push("Архив пока пуст.");
+  for (const task of archive.slice(0,40)) {
+    const status = task.status==="completed" ? "🏆 "+(task.winnerName||"победитель выбран") :
+      task.status==="awaiting_winner" ? "⏳ ожидает победителя" : "🚫 отменён";
+    lines.push("• "+task.title+" — "+status+" — "+(task.closedAt?new Date(task.closedAt).toLocaleDateString("ru-RU"):"—"));
   }
-  const sent=await ctx.reply("🏍 GLOBOVETS 4.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
-  state.menuMessages[chatId]=sent.message_id;
+  const wins = g40WinnerRows(state);
+  lines.push("\n🏆 ПОБЕДЫ ЗА ВСЁ ВРЕМЯ");
+  lines.push(wins.length?wins.map((x,i)=>(i+1)+". "+x.name+" — "+x.wins+" побед").join("\n"):"Побед пока нет.");
+  await ctx.reply(lines.join("\n"),{reply_markup:{inline_keyboard:[[{text:"⬅️ К челленджам",callback_data:"g40_tasks"}]]}});
+}
+function g40WinnerRows(state) {
+  const counts = {};
+  for (const task of (state.taskArchive||[])) {
+    if (task.status!=="completed" || !task.winnerId) continue;
+    const id = String(task.winnerId);
+    counts[id] = counts[id] || {id,name:task.winnerName||id,wins:0};
+    counts[id].name = task.winnerName || counts[id].name;
+    counts[id].wins++;
+  }
+  for (const [id,old] of Object.entries(state.taskStats||{})) {
+    const count = Number(old.completed)||0;
+    if (!counts[id] && count>0) counts[id] = {id,name:old.name||id,wins:count};
+    else if (counts[id]) counts[id].wins = Math.max(counts[id].wins,count);
+  }
+  return Object.values(counts).sort((a,b)=>b.wins-a.wins||a.name.localeCompare(b.name,"ru"));
+}
+async function g40ShowTaskRating(ctx) {
+  const state = await g40GetState();
+  const rows = g40WinnerRows(state);
+  await ctx.reply("🏅 РЕЙТИНГ ПОБЕДИТЕЛЕЙ\n━━━━━━━━━━━━━━\n"+
+    (rows.length?rows.map((x,i)=>(i+1)+". "+x.name+" — "+x.wins+" побед").join("\n"):"Пока нет победителей."));
+}
+async function g40ShowChallengeResult(task) {
+  const session = await db.collection("courier-session-booking").findOne({key:"main"});
+  const chatId = task.resultChatId || task.publicChatId || session?.data?.lastGroupChatId;
+  if (!chatId) return;
+  const text = g40ChallengeFinalText(task);
+  const keyboard = g40ChallengeFinalKeyboard(task);
+  if (task.resultMessageId && task.resultChatId) {
+    try {
+      await bot.telegram.editMessageText(Number(task.resultChatId),task.resultMessageId,undefined,text,{reply_markup:keyboard});
+      return;
+    } catch (error) { console.warn("Не удалось обновить итог челленджа:",error.message||error); }
+  }
+  const sent = await bot.telegram.sendMessage(chatId,text,{reply_markup:keyboard});
+  task.resultChatId = String(chatId);
+  task.resultMessageId = sent.message_id;
+  const state = await g40GetState();
+  const stored = (state.taskArchive||[]).find(x=>x.id===task.id);
+  if (stored) {
+    stored.resultChatId = task.resultChatId;
+    stored.resultMessageId = task.resultMessageId;
+    await g40SaveState(state);
+  }
+}
+async function g40ShowWinnerPicker(ctx, challengeId) {
+  const state = await g40GetState();
+  const task = (state.taskArchive||[]).find(x=>x.id===challengeId);
+  if (!task || !["awaiting_winner","completed"].includes(task.status)) {
+    await ctx.answerCbQuery("Челлендж ещё не завершён");
+    return;
+  }
+  const people = task.participants||[];
+  if (!people.length) {
+    await ctx.answerCbQuery("В челлендже нет участников");
+    return;
+  }
+  await ctx.answerCbQuery();
+  const keyboard = people.map(person=>[{
+    text:(String(task.winnerId)===String(person.userId)?"✅ ":"🏆 ")+String(person.name||"Курьер").slice(0,45)+" — "+g40ChallengeScore(task,person.userId),
+    callback_data:"g40_challenge_winner:"+task.id+":"+person.userId
+  }]);
+  keyboard.push([{text:"⬅️ К челленджам",callback_data:"g40_tasks"}]);
+  await ctx.reply("Выбери победителя челленджа «"+task.title+"»:",{reply_markup:{inline_keyboard:keyboard}});
+}
+async function g40NotifyChallengeScore(ctx, task, userId) {
+  const ranking = g40ChallengeRanking(task);
+  const index = ranking.findIndex(x=>String(x.userId)===String(userId));
+  const score = g40ChallengeScore(task,userId);
+  const message = "✅ Результат обновлён!\nТвой результат: "+score+
+    "\nТекущее место: "+(index<0?"—":index+1)+
+    "\nЧеллендж: "+task.title;
+  try {
+    if (ctx.chat?.type==="private") await ctx.reply(message);
+    else await bot.telegram.sendMessage(String(userId),message);
+  } catch (error) {
+    await ctx.reply("Не могу написать тебе в личку. Открой бота и нажми /start, чтобы получать личные подтверждения.");
+  }
+}
+async function g40FinishChallenge(task, state, clock) {
+  const total = g40ChallengeRanking(task).reduce((sum,p)=>sum+p.score,0);
+  task.closedAt = new Date().toISOString();
+  task.status = total>0 ? "awaiting_winner" : "cancelled";
+  state.tasks = (state.tasks||[]).filter(x=>x.id!==task.id);
+  state.taskArchive = state.taskArchive||[];
+  if (!state.taskArchive.some(x=>x.id===task.id)) state.taskArchive.push(task);
   await g40SaveState(state);
-});
+  if (task.status==="cancelled") {
+    const session = await db.collection("courier-session-booking").findOne({key:"main"});
+    const chatId = session?.data?.lastGroupChatId;
+    if (chatId) {
+      try { await bot.telegram.sendMessage(chatId,g40ChallengeFinalText(task)); }
+      catch (error) { console.error("Не удалось отправить отмену челленджа:",error.message||error); }
+    }
+  } else {
+    await g40ShowChallengeResult(task);
+  }
+}
+async function g40ChallengeTick() {
+  try {
+    const clock = g40KyivClock();
+    const state = await g40GetState();
+    let changed = false;
+    for (const task of (state.tasks||[]).slice()) {
+      if (task.status!=="active") continue;
+      const dayKey = task.dayKey || clock.dayKey;
+      if (dayKey < clock.dayKey || (dayKey===clock.dayKey && clock.hour===23 && clock.minute>=30)) {
+        await g40FinishChallenge(task,state,clock);
+        changed = false;
+        continue;
+      }
+      if (dayKey===clock.dayKey && clock.hour>=7 && clock.hour<=23 && clock.minute===0) {
+        const slot = dayKey+"-"+String(clock.hour).padStart(2,"0")+":00";
+        task.reportedSlots = Array.isArray(task.reportedSlots)?task.reportedSlots:[];
+        if (!task.reportedSlots.includes(slot)) {
+          const session = await db.collection("courier-session-booking").findOne({key:"main"});
+          const chatId = session?.data?.lastGroupChatId;
+          if (chatId) {
+            const ranking = g40ChallengeRanking(task);
+            const body = ranking.length?ranking.map((p,i)=>(i+1)+". "+p.name+" — "+p.score).join("\n"):"Пока нет участников.";
+            await bot.telegram.sendMessage(chatId,"⏱ ЧАСОВОЙ ПРОГРЕСС ЧЕЛЛЕНДЖА\n"+task.title+"\n━━━━━━━━━━━━━━\n"+body+"\n\nУчастников: "+ranking.length+" • Банк: "+g40ChallengeBank(task)+" грн");
+            task.reportedSlots.push(slot);
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) await g40SaveState(state);
 
-bot.hears(/^лучшие дни$/i,async ctx=>g40ShowBestDays(ctx));
-bot.hears(/^профиль$/i,async ctx=>g40ShowProfile(ctx));
-bot.hears(/^задания$/i,async ctx=>g40ShowTasks(ctx));
+    // Напоминание отправляется только администратору и не дублируется после перезапуска.
+    for (const task of (state.taskArchive||[])) {
+      if (task.status!=="awaiting_winner" || task.adminReminderSentAt) continue;
+      try {
+        await bot.telegram.sendMessage(String(ADMIN_IDS[0]),
+          "⏰ Напоминание: выбери победителя челленджа!\n"+task.title+
+          "\nУчастников: "+(task.participants||[]).length+
+          "\nОткрой «Челленджи» в группе или нажми кнопку ниже.",
+          {reply_markup:{inline_keyboard:[[{text:"🏆 Выбрать победителя",callback_data:"g40_challenge_pick:"+task.id}]]}});
+        task.adminReminderSentAt = new Date().toISOString();
+        await g40SaveState(state);
+      } catch (error) {
+        console.warn("Не удалось отправить напоминание админу о челлендже:",error.message||error);
+      }
+    }
+  } catch (error) {
+    console.error("CHALLENGE TIMER ERROR:",error.message||error);
+  }
+}
+setInterval(g40ChallengeTick, 30*1000);
+setTimeout(g40ChallengeTick, 8000);
 
-bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
-bot.action(/^g40_menu_(earn|stats|ratings|ach|settings)$/,async ctx=>{
-  await ctx.answerCbQuery();
-  const section=ctx.match[1];
-  const title={earn:"💰 ЗАРАБОТОК",stats:"📊 МОЯ СТАТИСТИКА",ratings:"🏆 РЕЙТИНГИ",ach:"🏅 ДОСТИЖЕНИЯ",settings:"⚙️ НАСТРОЙКИ"}[section];
-  await ctx.editMessageText(title+"\nВыбери подраздел:",{reply_markup:g40SubMenu(section)});
+bot.hears(/^(?:челленджи|задания)$/i,async ctx=>g40ShowTasks(ctx));
+bot.hears(/^архив$/i,async ctx=>g40ShowChallengeArchive(ctx));
+bot.hears(/^мой результат$/i,async ctx=>{
+  const state = await g40GetState();
+  const task = (state.tasks||[]).find(x=>x.status==="active");
+  if (!task) return ctx.reply("Сейчас нет активного челленджа.");
+  const uid = String(ctx.from.id);
+  if (!(task.participants||[]).some(x=>String(x.userId)===uid)) return ctx.reply("Ты не участвуешь в текущем челлендже.");
+  const ranking = g40ChallengeRanking(task);
+  const index = ranking.findIndex(x=>x.userId===uid);
+  await ctx.reply("📊 ТВОЙ РЕЗУЛЬТАТ\n━━━━━━━━━━━━━━\n"+
+    "Челлендж: "+task.title+"\nКоличество: "+g40ChallengeScore(task,uid)+
+    "\nМесто: "+(index+1)+" из "+ranking.length);
 });
-bot.action("g40_profile",async ctx=>{await ctx.answerCbQuery();await g40ShowProfile(ctx);});
-bot.action("g40_bestdays",async ctx=>{await ctx.answerCbQuery();await g40ShowBestDays(ctx);});
+bot.hears(/^зад\+$/i,async ctx=>{
+  const state = await g40GetState();
+  const task = (state.tasks||[]).find(x=>x.status==="active");
+  if (!task) return ctx.reply("Сейчас нет активного челленджа.");
+  const uid = String(ctx.from.id);
+  const person = (task.participants||[]).find(x=>String(x.userId)===uid);
+  if (!person) return ctx.reply("Сначала нажми «Участвовать» в челлендже.");
+  task.scores = task.scores||{};
+  task.hasScoredBy = task.hasScoredBy||{};
+  task.scores[uid] = g40ChallengeScore(task,uid)+1;
+  task.hasScoredBy[uid] = true;
+  person.hasScored = true;
+  person.lastScoreAt = new Date().toISOString();
+  await g40SaveState(state);
+  await g40NotifyChallengeScore(ctx,task,uid);
+});
+bot.hears(/^зад-$/i,async ctx=>{
+  const state = await g40GetState();
+  const task = (state.tasks||[]).find(x=>x.status==="active");
+  if (!task) return ctx.reply("Сейчас нет активного челленджа.");
+  const uid = String(ctx.from.id);
+  const person = (task.participants||[]).find(x=>String(x.userId)===uid);
+  if (!person) return ctx.reply("Сначала нажми «Участвовать» в челлендже.");
+  const current = g40ChallengeScore(task,uid);
+  if (current<=0) return ctx.reply("В минус может уйти только твой член 🤣");
+  task.scores[uid] = current-1;
+  person.lastScoreAt = new Date().toISOString();
+  await g40SaveState(state);
+  await g40NotifyChallengeScore(ctx,task,uid);
+});
+bot.action("g40_challenge_archive",async ctx=>{await ctx.answerCbQuery();await g40ShowChallengeArchive(ctx);});
+bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.0.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
 bot.action("g40_tasks",async ctx=>{await ctx.answerCbQuery();await g40ShowTasks(ctx);});
-bot.action("g40_achievements",async ctx=>{
-  await ctx.answerCbQuery();
-  const state=await v3LoadEarningsState(),earned=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id));
-  const ordinary=V3_ACHIEVEMENTS.map((x,i)=>{const a=earned.find(y=>y.achievementId===x.id);return (i+1)+". "+(a?"🏅 ":"🔒 ")+x.name+(a?" — "+v3AchievementDate(a):"");});
-  const hidden=V3_SECRET_ACHIEVEMENTS.filter(x=>earned.some(a=>a.achievementId===x.id)).length;
-  await ctx.reply("🏅 ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+ordinary.join("\n")+"\n\n🟣 Скрытые: "+hidden+"/"+V3_SECRET_ACHIEVEMENTS.length,{reply_markup:{inline_keyboard:[[{"text":"Мои достижения","callback_data":"g40_myach"}],[{"text":"⬅️ Главное меню","callback_data":"g40_menu"}]]}});
-});
-bot.action("g40_myach",async ctx=>{
-  await ctx.answerCbQuery();
-  const state=await v3LoadEarningsState(),mine=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id)).sort((a,b)=>String(b.earnedAt).localeCompare(String(a.earnedAt)));
-  const lines=mine.map((x,i)=>(i+1)+". "+(v3AchievementGetMeta(x.achievementId)?.name||x.achievementId)+" — "+v3AchievementDate(x));
-  await ctx.reply("🏆 МОИ ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+(lines.join("\n")||"Пока нет полученных наград."));
-});
-bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
-bot.action("g40_myday",async ctx=>{
-  await ctx.answerCbQuery();
-  const userId=String(ctx.from.id),dateKey=finalEarningsToday(),report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
-  const goal=state.goals?.day?.[userId],target=goal?.dateKey===v3DateISO(dateKey)?Number(goal.target)||0:0;
-  const entries=await finalEarningsBuildDay(dateKey),idx=entries.findIndex(x=>String(x.userId)===userId);
-  const title=(state.titles&&Object.entries(state.titles).find(([,v])=>(v.holders||[]).some(h=>String(h.userId)===userId)));
-  const png=await v3BuildMyDayCard(report,finalEarningsDotDate(finalEarningsParseDate(dateKey)),title?(V3_TITLES.find(x=>x.id===title[0])?.name||"КУРЬЕР"):"КУРЬЕР НА ЛИНИИ",idx<0?"—":idx+1,target);
-  await ctx.replyWithPhoto({source:png},{caption:"💰 МОЙ ДЕНЬ"});
-});
-bot.action("g40_week",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","mine");});
-bot.action("g40_month",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","mine");});
-bot.action("g40_calendar",async ctx=>{await ctx.answerCbQuery();await v3Calendar(ctx,null);});
-bot.action("g40_topday",async ctx=>{
-  await ctx.answerCbQuery();
-  const rows=await finalEarningsBuildDay(finalEarningsToday());
-  await ctx.reply("🏆 ТОП ДНЯ\n━━━━━━━━━━━━━━\n"+(rows.length?rows.map((x,i)=>(i+1)+". "+x.name+" — "+x.total+" грн").join("\n"):"Данных пока нет."));
-});
-bot.action("g40_topweek",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","top");});
-bot.action("g40_topmonth",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","top");});
-bot.action("g40_toptea",async ctx=>{await ctx.answerCbQuery();await finalTeaTop(ctx,"day");});
-
 bot.action("g40_task_create",async ctx=>{
   await ctx.answerCbQuery();
-  if(!isAdmin(ctx))return;
-  await ctx.reply("Создание общего задания (все поля обязательны):\nСоздать задание | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос в грн\nПример: Создать задание | ТОП-1 недели | Займи первое место за неделю | 500 грн | 14.12.2026 | 100");
+  if (!isAdmin(ctx)) return;
+  const state = await g40GetState();
+  if ((state.tasks||[]).some(x=>x.status==="active") || (state.taskArchive||[]).some(x=>x.status==="awaiting_winner")) {
+    return ctx.reply("Сначала заверши выбор победителя предыдущего челленджа.");
+  }
+  await ctx.reply("Создание челленджа:\nСоздать челлендж | Название | Условия | Награда | Взнос\nПример: Создать челлендж | Кто сделает больше заказов? | Считаем количество заказов | 500 грн | 100");
 });
-bot.hears(/^создать задание\s*\|\s*(.+)$/i,async ctx=>{
-  if(!isAdmin(ctx))return ctx.reply("Нет доступа ❌");
-  const parts=ctx.message.text.split("|").map(x=>x.trim());
-  if(parts.length!==6)return ctx.reply("Формат: Создать задание | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос");
-  const fee=Number(parts[5].replace(",","."));
-  const date=parts[4];
-  if(!parts[1]||!parts[2]||!parts[3]||!/^(\d{2})[./](\d{2})[./](\d{4})$/.test(date)||!Number.isFinite(fee)||fee<0)return ctx.reply("❌ Проверь название, условия, награду, дату и взнос.");
-  const state=await g40GetState();
-  const id=Date.now().toString(36).toUpperCase();
-  const task={id,title:parts[1],conditions:parts[2],reward:parts[3],deadline:date,entryFee:Math.round(fee),participants:[],declined:[],status:"active",createdAt:new Date().toISOString(),createdBy:String(ctx.from.id)};
-  state.tasks=state.tasks||[];state.tasks.push(task);await g40SaveState(state);await g40PublishTask(task);
-  await ctx.reply("✅ Задание №"+id+" создано и опубликовано. Банк формируется из взносов участников.");
+bot.hears(/^создать челлендж\s*\|\s*(.+)$/i,async ctx=>{
+  if (!isAdmin(ctx)) return ctx.reply("Нет доступа ❌");
+  const parts = ctx.message.text.split("|").map(x=>x.trim());
+  if (parts.length<3 || parts.length>5 || !parts[1] || !parts[2]) {
+    return ctx.reply("Формат: Создать челлендж | Название | Условия | Награда | Взнос");
+  }
+  const reward = parts[3] || "По решению администратора";
+  const fee = parts[4] ? Number(parts[4].replace(",",".")) : 0;
+  if (!Number.isFinite(fee) || fee<0) return ctx.reply("❌ Проверь сумму взноса.");
+  const state = await g40GetState();
+  if ((state.tasks||[]).some(x=>x.status==="active") || (state.taskArchive||[]).some(x=>x.status==="awaiting_winner")) {
+    return ctx.reply("❌ Уже есть незавершённый челлендж. Сначала выбери победителя предыдущего.");
+  }
+  const id = Date.now().toString(36).toUpperCase();
+  const task = {
+    id,type:"challenge",title:parts[1],conditions:parts[2],reward,
+    deadline:"Сегодня, 23:30",entryFee:Math.round(fee),
+    participants:[],declined:[],scores:{},hasScoredBy:{},reportedSlots:[],
+    status:"active",dayKey:g40KyivClock().dayKey,
+    createdAt:new Date().toISOString(),createdBy:String(ctx.from.id)
+  };
+  state.tasks = state.tasks||[];
+  state.tasks.push(task);
+  await g40SaveState(state);
+  await g40PublishTask(task);
+  await ctx.reply("✅ Челлендж создан и опубликован. Итоги будут подводиться в 23:30.");
 });
-bot.hears(/^изменить задание\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async ctx=>{
-  if(!isAdmin(ctx))return ctx.reply("Нет доступа ❌");
-  const p=ctx.message.text.split("|").map(x=>x.trim()),id=(p[0].match(/[A-Z0-9]+$/i)||[])[0];
-  if(p.length!==6)return ctx.reply("Формат: Изменить задание ID | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос");
-  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===id&&x.status==="active");
-  if(!task)return ctx.reply("❌ Активное задание не найдено.");
-  const fee=Number(p[5].replace(",","."));
-  if(!Number.isFinite(fee)||fee<0)return ctx.reply("❌ Неверный взнос.");
-  Object.assign(task,{title:p[1],conditions:p[2],reward:p[3],deadline:p[4],entryFee:Math.round(fee),updatedAt:new Date().toISOString()});
-  await g40SaveState(state);await g40PublishTask(task);await ctx.reply("✅ Задание обновлено. Новые условия сохранены и опубликованы.");
+bot.hears(/^изменить челлендж\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async ctx=>{
+  if (!isAdmin(ctx)) return ctx.reply("Нет доступа ❌");
+  const p = ctx.message.text.split("|").map(x=>x.trim());
+  const id = (p[0].match(/[A-Z0-9]+$/i)||[])[0];
+  if (p.length<3 || p.length>5) return ctx.reply("Формат: Изменить челлендж ID | Название | Условия | Награда | Взнос");
+  const state = await g40GetState();
+  const task = (state.tasks||[]).find(x=>x.id===id && x.status==="active");
+  if (!task) return ctx.reply("❌ Активный челлендж не найден.");
+  const fee = p[4] ? Number(p[4].replace(",",".")) : Number(task.entryFee)||0;
+  if (!Number.isFinite(fee)||fee<0) return ctx.reply("❌ Неверный взнос.");
+  Object.assign(task,{title:p[1],conditions:p[2],reward:p[3]||task.reward,entryFee:Math.round(fee),updatedAt:new Date().toISOString()});
+  await g40SaveState(state);
+  await g40RefreshChallengePost(task);
+  await ctx.reply("✅ Челлендж обновлён.");
 });
-bot.hears(/^удалить задание\s+([A-Z0-9]+)$/i,async ctx=>{
-  if(!isAdmin(ctx))return ctx.reply("Нет доступа ❌");
-  const id=ctx.match[1],state=await g40GetState(),index=(state.tasks||[]).findIndex(x=>x.id===id&&x.status==="active");
-  if(index<0)return ctx.reply("❌ Активное задание не найдено.");
-  const [task]=state.tasks.splice(index,1);task.status="cancelled";task.closedAt=new Date().toISOString();
-  state.taskArchive=state.taskArchive||[];state.taskArchive.push(task);await g40SaveState(state);await ctx.reply("🗑 Задание отменено и перенесено в архив.");
+bot.hears(/^отменить челлендж\s+([A-Z0-9]+)$/i,async ctx=>{
+  if (!isAdmin(ctx)) return ctx.reply("Нет доступа ❌");
+  const id = ctx.match[1], state = await g40GetState();
+  const index = (state.tasks||[]).findIndex(x=>x.id===id && x.status==="active");
+  if (index<0) return ctx.reply("❌ Активный челлендж не найден.");
+  const task = state.tasks.splice(index,1)[0];
+  task.status = "cancelled";
+  task.closedAt = new Date().toISOString();
+  state.taskArchive = state.taskArchive||[];
+  state.taskArchive.push(task);
+  await g40SaveState(state);
+  const session = await db.collection("courier-session-booking").findOne({key:"main"});
+  if (session?.data?.lastGroupChatId) {
+    try { await bot.telegram.sendMessage(session.data.lastGroupChatId,g40ChallengeFinalText(task)); } catch {}
+  }
+  await ctx.reply("🚫 Челлендж отменён и сохранён в архиве.");
 });
-
 bot.action(/^g40_task:([A-Z0-9]+)$/i,async ctx=>{
-  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1])||(state.taskArchive||[]).find(x=>x.id===ctx.match[1]);
+  const state = await g40GetState();
+  const task = (state.tasks||[]).find(x=>x.id===ctx.match[1]) || (state.taskArchive||[]).find(x=>x.id===ctx.match[1]);
   await ctx.answerCbQuery();
-  if(!task)return ctx.reply("Задание не найдено.");
-  await ctx.reply(g40TaskText(task),{reply_markup:g40TaskKeyboard(task,isAdmin(ctx))});
+  if (!task) return ctx.reply("Челлендж не найден.");
+  await ctx.reply(task.status==="active"?g40ChallengeText(task):g40ChallengeFinalText(task),{reply_markup:g40ChallengeKeyboard(task,isAdmin(ctx))});
 });
 bot.action(/^g40_join:([A-Z0-9]+)$/i,async ctx=>{
-  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
-  if(!task){await ctx.answerCbQuery("Задание уже закрыто");return;}
-  task.participants=task.participants||[];
-  if(task.participants.some(x=>String(x.userId)===String(ctx.from.id))){await ctx.answerCbQuery("Ты уже участвуешь");return;}
-  task.declined=(task.declined||[]).filter(x=>String(x.userId)!==String(ctx.from.id));
-  task.participants.push({userId:String(ctx.from.id),name:[ctx.from.first_name,ctx.from.last_name].filter(Boolean).join(" ")||ctx.from.username||"Курьер",joinedAt:new Date().toISOString(),paid:false});
-  await g40SaveState(state);await ctx.answerCbQuery("Участие подтверждено");
-  await ctx.reply(g40TaskText(task),{reply_markup:g40TaskKeyboard(task,isAdmin(ctx))});
+  const state = await g40GetState();
+  const task = (state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
+  if (!task) return ctx.answerCbQuery("Челлендж уже закрыт");
+  task.participants = task.participants||[];
+  if (task.participants.some(x=>String(x.userId)===String(ctx.from.id))) return ctx.answerCbQuery("Ты уже участвуешь");
+  task.declined = (task.declined||[]).filter(x=>String(x.userId)!==String(ctx.from.id));
+  task.scores = task.scores||{};
+  task.scores[String(ctx.from.id)] = 0;
+  task.participants.push({
+    userId:String(ctx.from.id),
+    name:[ctx.from.first_name,ctx.from.last_name].filter(Boolean).join(" ")||ctx.from.username||"Курьер",
+    joinedAt:new Date().toISOString(),paid:false,hasScored:false
+  });
+  await g40SaveState(state);
+  await ctx.answerCbQuery("Участие подтверждено");
+  await g40RefreshChallengePost(task);
 });
 bot.action(/^g40_skip:([A-Z0-9]+)$/i,async ctx=>{
-  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
-  if(!task){await ctx.answerCbQuery("Задание закрыто");return;}
-  task.participants=(task.participants||[]).filter(x=>String(x.userId)!==String(ctx.from.id));
-  task.declined=task.declined||[];
-  if(!task.declined.some(x=>String(x.userId)===String(ctx.from.id)))task.declined.push({userId:String(ctx.from.id),name:ctx.from.first_name||"Курьер",at:new Date().toISOString()});
-  await g40SaveState(state);await ctx.answerCbQuery("Пропуск сохранён");
-  await ctx.reply("⏭ Ты пропустил задание «"+task.title+"». "+(Number(task.entryFee)>0?"Обрати внимание: обещанный взнос в банк задания всё равно необходимо передать администратору.":""));
+  const state = await g40GetState();
+  const task = (state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
+  if (!task) return ctx.answerCbQuery("Челлендж закрыт");
+  const uid = String(ctx.from.id);
+  const person = (task.participants||[]).find(x=>String(x.userId)===uid);
+  if (!person) return ctx.answerCbQuery("Ты не участвуешь");
+  if (task.hasScoredBy?.[uid] || person.hasScored || g40ChallengeScore(task,uid)>0) {
+    return ctx.answerCbQuery("После первого Зад+ выйти нельзя");
+  }
+  task.participants = (task.participants||[]).filter(x=>String(x.userId)!==uid);
+  task.scores = task.scores||{};
+  delete task.scores[uid];
+  task.declined = task.declined||[];
+  if (!task.declined.some(x=>String(x.userId)===uid)) task.declined.push({userId:uid,name:person.name,at:new Date().toISOString()});
+  await g40SaveState(state);
+  await ctx.answerCbQuery("Ты пропустил челлендж");
+  await g40RefreshChallengePost(task);
 });
-bot.action(/^g40_win:([A-Z0-9]+):(\d+)$/i,async ctx=>{
-  if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
-  const state=await g40GetState(),task=(state.tasks||[]).find(x=>x.id===ctx.match[1]&&x.status==="active");
-  if(!task){await ctx.answerCbQuery("Задание уже закрыто");return;}
-  const winner=(task.participants||[]).find(x=>String(x.userId)===ctx.match[2]);
-  if(!winner){await ctx.answerCbQuery("Участник не найден");return;}
-  task.status="completed";task.winnerId=winner.userId;task.winnerName=winner.name;task.closedAt=new Date().toISOString();
-  state.tasks=state.tasks.filter(x=>x.id!==task.id);state.taskArchive=state.taskArchive||[];state.taskArchive.push(task);
-  state.taskStats=state.taskStats||{};state.taskStats[winner.userId]=state.taskStats[winner.userId]||{name:winner.name,completed:0,lastCompletedAt:null};
-  state.taskStats[winner.userId].name=winner.name;state.taskStats[winner.userId].completed++;state.taskStats[winner.userId].lastCompletedAt=task.closedAt;
-  await g40SaveState(state);await ctx.answerCbQuery("Победитель подтверждён");
-  await ctx.reply("🏆 ЗАДАНИЕ ЗАВЕРШЕНО\n"+task.title+"\nПобедитель: "+winner.name+"\nНаграда: "+task.reward+"\nБанк: "+(Number(task.entryFee)||0)*(task.participants||[]).length+" грн");
+bot.action(/^g40_challenge_pick:([A-Z0-9]+)$/i,async ctx=>{
+  if (!isAdmin(ctx)) return ctx.answerCbQuery("Нет доступа");
+  await g40ShowWinnerPicker(ctx,ctx.match[1]);
+});
+bot.action(/^g40_challenge_winner:([A-Z0-9]+):(\d+)$/i,async ctx=>{
+  if (!isAdmin(ctx)) return ctx.answerCbQuery("Нет доступа");
+  const state = await g40GetState();
+  const task = (state.taskArchive||[]).find(x=>x.id===ctx.match[1]);
+  if (!task || !["awaiting_winner","completed"].includes(task.status)) return ctx.answerCbQuery("Челлендж не ожидает выбора");
+  const winner = (task.participants||[]).find(x=>String(x.userId)===String(ctx.match[2]));
+  if (!winner) return ctx.answerCbQuery("Участник не найден");
+  const changed = String(task.winnerId||"") !== String(winner.userId);
+  task.status = "completed";
+  task.winnerId = String(winner.userId);
+  task.winnerName = winner.name;
+  task.winnerSelectedAt = new Date().toISOString();
+  await g40SaveState(state);
+  await ctx.answerCbQuery(changed?"Победитель сохранён":"Победитель подтверждён");
+  await g40ShowChallengeResult(task);
+  if (changed) {
+    try { await bot.telegram.sendMessage(String(ADMIN_IDS[0]),"🏆 Победитель челленджа «"+task.title+"»: "+winner.name); } catch {}
+  }
 });
 bot.action(/^g40_task_help:([A-Z0-9]+)$/i,async ctx=>{
-  if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
+  if (!isAdmin(ctx)) return ctx.answerCbQuery("Нет доступа");
   await ctx.answerCbQuery();
-  await ctx.reply("Изменить: Изменить задание "+ctx.match[1]+" | Название | Условия | Награда | ДД.ММ.ГГГГ | Взнос\nУдалить: Удалить задание "+ctx.match[1]);
+  await ctx.reply("Изменить: Изменить челлендж "+ctx.match[1]+" | Название | Условия | Награда | Взнос\nОтменить: Отменить челлендж "+ctx.match[1]);
 });
 
 bot.action("g40_backup_create",async ctx=>{
@@ -11594,11 +11917,4 @@ bot.action(/^g40_backup_restore:([a-zA-Z0-9._-]+\.sqlite)$/,async ctx=>{
   await ctx.reply("♻️ Восстанавливаю базу из "+ctx.match[1]+". Бот остановится; после этого запусти его снова.");
   await __globovetsRestoreBackup(ctx.match[1]);
 });
-
-async function g40ShowTaskRating(ctx) {
-  const state=await g40GetState(),rows=Object.entries(state.taskStats||{}).map(([id,x])=>({id,name:x.name||state.users?.[id]?.name||id,completed:Number(x.completed)||0,last:x.lastCompletedAt||""}));
-  rows.sort((a,b)=>b.completed-a.completed || (a.last&&b.last?a.last.localeCompare(b.last):a.last? -1:b.last?1:0));
-  const body=rows.slice(0,20).map((x,i)=>(i+1)+". "+x.name+" — "+x.completed+" выполнено").join("\n");
-  await ctx.reply("🏅 РЕЙТИНГ ЗАДАНИЙ\n━━━━━━━━━━━━━━\n"+(body||"Пока нет завершённых заданий.")+"\n\nПри равном количестве выше тот, у кого последнее выполнение было раньше.");
-}
 bot.action("g40_task_rating",async ctx=>{await ctx.answerCbQuery();await g40ShowTaskRating(ctx);});
