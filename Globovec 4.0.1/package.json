@@ -1,8 +1,8 @@
 {
   "name": "globovets-standalone-4",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "private": true,
-  "description": "Globovets 4.0 standalone Telegram courier bot with SQLite storage",
+  "description": "Globovets 4.0.1 standalone Telegram courier bot with daily challenges and SQLite storage",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
