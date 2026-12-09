@@ -11575,7 +11575,12 @@ async function g40ShowChallengeArchive(ctx) {
   const wins = g40WinnerRows(state);
   lines.push("\n🏆 ПОБЕДЫ ЗА ВСЁ ВРЕМЯ");
   lines.push(wins.length?wins.map((x,i)=>(i+1)+". "+x.name+" — "+x.wins+" побед").join("\n"):"Побед пока нет.");
-  await ctx.reply(lines.join("\n"),{reply_markup:{inline_keyboard:[[{text:"⬅️ К челленджам",callback_data:"g40_tasks"}]]}});
+  const buttons = archive.slice(0,40).map(task=>[{
+    text:"Открыть: "+String(task.title||"Челлендж").slice(0,35),
+    callback_data:"g40_task:"+task.id
+  }]);
+  buttons.push([{text:"⬅️ К челленджам",callback_data:"g40_tasks"}]);
+  await ctx.reply(lines.join("\n"),{reply_markup:{inline_keyboard:buttons}});
 }
 function g40WinnerRows(state) {
   const counts = {};
