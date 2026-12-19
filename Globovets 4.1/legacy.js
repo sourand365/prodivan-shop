@@ -8412,7 +8412,7 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
           `🚨 ${item.bolttr} | ` +
           `👤 ${item.personal} | ` +
           `☕ ${item.tea} | 🏢 ${item.floors}\n` +
-          `🎯 Квесты — ${item.quests}\n` +
+          `🎯 Челлендж — ${Number(item.challenge)||0} | Квесты — ${item.quests}\n` +
           `💰 Итого: ${item.total} грн\n\n`;
       }
     );
