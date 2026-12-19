@@ -11992,7 +11992,7 @@ bot.hears(/^изменить челлендж\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async
   const state = await g40GetState();
   const task = (state.tasks||[]).find(x=>x.id===id && x.status==="active");
   if (!task) return ctx.reply("❌ Активный челлендж не найден.");
-  const fee = p[4] ? Number(p[4].replace(",",".")) : Number(task.entryFee)||150;
+  const fee = p[4] ? Number(p[4].replace(",",".")) : Number(task.entryFee ?? 150);
   if (!Number.isSafeInteger(fee)||fee<0) return ctx.reply("❌ Взнос должен быть целым числом от 0 грн.");
   if ((task.participants||[]).length && fee !== Number(task.entryFee ?? 150)) return ctx.reply("❌ Нельзя менять взнос после вступления участников. Создай новый челлендж с нужной суммой.");
   Object.assign(task,{title:p[1],conditions:p[2],reward:p[3]||task.reward,entryFee:fee,updatedAt:new Date().toISOString()});
