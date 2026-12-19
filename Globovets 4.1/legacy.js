@@ -1694,13 +1694,13 @@ const TIP_STICKER_RANGES = [
 [20,20,"CAACAgIAAxkBAAIr7WrnxCmKLKh2rymWS9Y_ptH9pLZgAALUAAPlnj8XK3iXqAZigcQ9BA"],
 [21,21,"CAACAgIAAxkBAAIr8WrnxIC9pbXEqx8hkyOHlwOO1XhHAAJBXAACuQrYS2dDOxEmlqvtPQQ"],
 [22,26,"CAACAgQAAxkBAAIr82rnxK_8nSj_VnTZN4mGH6y2AkyXAALcFQACE3HxUbaiwwuBYGtXPQQ"],
-[27,29,"CAACAgIAAxkBAAIr9WrnxPEehVxWndFuca9eSaAYJd5SAALyXgACKAHIS0Fty0W3oEwoPQQ"],
+[27,29,"CAACAgIAAxkBAAIuCWsljn1siQ54MKMlFzPF4mDOgozOAAK7dAACu6LwSOs3EYL8YYgfPQQ"],
 [30,30,"CAACAgIAAxkBAAIsJWrny5Jv4FYKKONwKSxBubYB1lb4AAIdAAMHsCEQhMwWticEkDA9BA"],
 [31,36,"CAACAgIAAxkBAAIr92rnxTHY17DLpR8gZHFHE3WnpZncAAI2AAOcV8A0u-ZjVjnFW8Q9BA"],
 [37,37,"CAACAgQAAxkBAAIr-WrnxVa_9kdDyn6ekHHH_0nmb1hPAAJBEAACLKlAUJN8TrilxB5kPQQ"],
 [38,40,"CAACAgIAAxkBAAIr-2rnxZypdf2hwCi5rQtWuBwQIcqzAAIMAAOAPvIVrlWJv2ZYxOc9BA"],
 [41,43,"CAACAgIAAxkBAAIr_WrnxcMNYMKizfujDfja84Wu6c_rAAKGAAOcV8A0l9sMnDPCN5A9BA"],
-[44,46,"CAACAgIAAxkBAAIr_2rnxeBulta_zrjrgLFWG-cjLXOZAAKEAAOcV8A0Hes_5dP2xAQ9BA"],
+[44,46,"CAACAgIAAxkBAAIuB2sljly6e-qteDhfl7f5AAHCMNfx6gACP7kAAlznMEmPo9N_DHeDTT0E"],
 [47,49,"CAACAgIAAxkBAAIsAWrnxg-mNi6wOhCzsvIY-8MiwP-OAAKOAAOcV8A0PGcvVIKMzlk9BA"],
 [50,50,"CAACAgIAAxkBAAIsA2rnxi0LsNuqlJY4wkK7QfJzWvkKAAJ6AANIQhcVkUxvCvE2SYg9BA"],
 [51,54,"CAACAgIAAxkBAAIsBWrnxkrHOOhw3jPDSC980z7fOJP1AAJDAAOcV8A01g6lY6CUgMI9BA"],
@@ -6930,6 +6930,8 @@ async function finalEarningsReport(
 
     tea,
 
+    challenge: (state.records || []).filter(record => record.userId === id && record.dateKey === v3DateISO(dateKey) && record.type === "challenge" && !record.canceledAt).reduce((sum, record) => sum + (Number(record.amount) || 0), 0),
+
     quests:
       0,
 
@@ -6940,7 +6942,8 @@ async function finalEarningsReport(
       bolttr +
       personal +
       floors +
-      tea
+      tea +
+      (state.records || []).filter(record => record.userId === id && record.dateKey === v3DateISO(dateKey) && record.type === "challenge" && !record.canceledAt).reduce((sum, record) => sum + (Number(record.amount) || 0), 0)
   };
 }
 
@@ -6971,7 +6974,8 @@ async function v3BuildMyDayCard(report, dateText, rankText, rankPosition, goalTa
     ["Bolt TR", report.bolttr, "#55df83", "TR"],
     ["IPost", report.ipost, "#ff653f", "●"],
     ["Лч", report.personal, "#f4d36d", "Лч"],
-    ["Этажи", report.floors, "#f4c84d", "▥"]
+    ["Этажи", report.floors, "#f4c84d", "▥"],
+    ["Челлендж", report.challenge, "#e7b83e", "★"]
   ];
   const rowSvg = rows.map((r,i) => {
     const y = 925 + i * 58;
@@ -7156,6 +7160,9 @@ async function finalEarningsBuildDay(
         String(id)
       )
   );
+  for (const record of state.records || []) {
+    if (record.dateKey === v3DateISO(dateKey) && record.type === "challenge" && !record.canceledAt) ids.add(String(record.userId));
+  }
 
   const result = [];
 
@@ -7171,7 +7178,7 @@ async function finalEarningsBuildDay(
       );
 
     if (
-      report.total > 0
+      report.total !== 0 || report.challenge !== 0
     ) {
 
       result.push(
@@ -7377,6 +7384,8 @@ async function finalEarningsPeriodEntries(
           0,
 
         tea:
+          0,
+        challenge:
           0
       };
     }
@@ -7593,6 +7602,18 @@ async function finalEarningsPeriodEntries(
   }
 
 
+  for (const record of state.records || []) {
+    if (record.type !== "challenge" || record.canceledAt) continue;
+    const parsed = finalEarningsParseDate(record.dateKey);
+    if (!parsed) continue;
+    const key = period === "week" ? finalEarningsWeekKey(parsed) : finalEarningsMonthKey(parsed);
+    if (key !== currentKey) continue;
+    const id = String(record.userId);
+    if (!totals[id]) totals[id] = { userId:id, name:record.name || state.users?.[id]?.name || "Неизвестный", glovo:0, bolt:0, ipost:0, bolttr:0, personal:0, quests:0, floors:0, tea:0, challenge:0 };
+    totals[id].challenge = (Number(totals[id].challenge) || 0) + (Number(record.amount) || 0);
+    if (record.name) totals[id].name = record.name;
+  }
+
   const result =
     Object.values(
       totals
@@ -7610,7 +7631,8 @@ async function finalEarningsPeriodEntries(
             item.personal +
             item.quests +
             item.floors +
-            item.tea
+            item.tea +
+            (Number(item.challenge) || 0)
         })
       )
       .filter(
@@ -8026,7 +8048,9 @@ async function finalEarningsShowPeriod(
         `☕ Чаевые — ${mine.tea} грн\n`;
 
       text +=
-        `🏢 Этажи — ${mine.floors} грн\n\n`;
+        `🏢 Этажи — ${mine.floors} грн\n`;
+      text +=
+        `🏆 Челлендж — ${Number(mine.challenge) || 0} грн\n\n`;
 
       text +=
         "━━━━━━━━━━━━━━\n";
@@ -8089,7 +8113,7 @@ async function finalEarningsShowPeriod(
       const rows = [
         ["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],
         ["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],
-        ["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],
+        ["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],["Челлендж",(Number(mine.challenge)||0)+" грн"],
         ["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]
       ];
       const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.0");
@@ -8147,7 +8171,8 @@ async function finalEarningsShowPeriod(
             `☕ ${item.tea}\n`;
 
           text +=
-            `🎯 Квесты — ${item.quests}\n`;
+            `🎯 Квесты — ${item.quests}\n` +
+          `🏆 Челлендж — ${Number(item.challenge) || 0} грн\n`;
 
           text +=
             `💰 Итого: ${item.total} грн\n`;
@@ -9837,7 +9862,7 @@ async function v3AddRecord(data) {
     canceledAt: null,
     canceledBy: null
   };
-  if (!record.dateKey || !Number.isInteger(record.amount) || record.amount <= 0) return;
+  if (!record.dateKey || !Number.isInteger(record.amount) || (record.type === "challenge" ? record.amount === 0 : record.amount <= 0)) return;
   state.users[record.userId] = state.users[record.userId] || { name: record.name };
           state.users[record.userId].name = record.name;
           state.records.push(record);
@@ -11462,7 +11487,41 @@ function g40ChallengeRanking(task) {
   })).sort((a,b) => b.score-a.score || String(a.joinedAt).localeCompare(String(b.joinedAt)) || a.name.localeCompare(b.name,"ru"));
 }
 function g40ChallengeBank(task) {
-  return (Number(task.entryFee)||0) * ((task.participants||[]).length);
+  return 150 * ((task.participants||[]).length);
+}
+async function g40ChallengeLedger(userId, name, amount, task, action) {
+  const state = await v3LoadEarningsState();
+  state.records = Array.isArray(state.records) ? state.records : [];
+  state.audit = Array.isArray(state.audit) ? state.audit : [];
+  const key = String(task.id) + ":" + String(userId) + ":" + String(action);
+  const existing = state.records.find(x => x.type === "challenge" && x.challengeLedgerKey === key && !x.canceledAt);
+  if (existing) return existing;
+  const record = {
+    id:"r" + Date.now().toString(36) + Math.random().toString(36).slice(2,7),
+    userId:String(userId), name:String(name || "Курьер"), type:"challenge", amount:Number(amount),
+    dateKey:v3DateISO(task.dayKey || finalEarningsToday()), createdAt:new Date().toISOString(),
+    createdBy:String(ADMIN_IDS[0]), canceledAt:null, canceledBy:null,
+    challengeId:String(task.id), challengeAction:String(action), challengeLedgerKey:key
+  };
+  if (!Number.isInteger(record.amount) || record.amount === 0) throw new Error("Invalid challenge ledger amount.");
+  state.users[record.userId] = state.users[record.userId] || {name:record.name};
+  state.users[record.userId].name = record.name;
+  state.records.push(record);
+  state.audit.push({at:record.createdAt,action:"challenge",recordId:record.id,userId:record.userId,name:record.name,type:"challenge",amount:record.amount,by:record.createdBy,challengeId:String(task.id)});
+  await finalEarningsSave(state);
+  return record;
+}
+async function g40ReverseChallengeLedger(task, action, byUserId) {
+  const state = await v3LoadEarningsState();
+  let changed = false;
+  for (const record of state.records || []) {
+    if (record.type === "challenge" && record.challengeId === String(task.id) && record.challengeAction === action && !record.canceledAt) {
+      record.canceledAt = new Date().toISOString();
+      record.canceledBy = String(byUserId || ADMIN_IDS[0]);
+      changed = true;
+    }
+  }
+  if (changed) await finalEarningsSave(state);
 }
 function g40ChallengeText(task) {
   const ranking = g40ChallengeRanking(task);
@@ -11874,7 +11933,7 @@ bot.hears(/^создать челлендж\s*\|\s*(.+)$/i,async ctx=>{
   const id = Date.now().toString(36).toUpperCase();
   const task = {
     id,type:"challenge",title:parts[1],conditions:parts[2],reward,
-    deadline:"Сегодня, 23:30",entryFee:Math.round(fee),
+    deadline:"Сегодня, 23:30",entryFee:150,
     participants:[],declined:[],scores:{},hasScoredBy:{},reportedSlots:[],
     status:"active",dayKey:g40KyivClock().dayKey,
     createdAt:new Date().toISOString(),createdBy:String(ctx.from.id)
@@ -11895,7 +11954,7 @@ bot.hears(/^изменить челлендж\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async
   if (!task) return ctx.reply("❌ Активный челлендж не найден.");
   const fee = p[4] ? Number(p[4].replace(",",".")) : Number(task.entryFee)||0;
   if (!Number.isFinite(fee)||fee<0) return ctx.reply("❌ Неверный взнос.");
-  Object.assign(task,{title:p[1],conditions:p[2],reward:p[3]||task.reward,entryFee:Math.round(fee),updatedAt:new Date().toISOString()});
+  Object.assign(task,{title:p[1],conditions:p[2],reward:p[3]||task.reward,entryFee:150,updatedAt:new Date().toISOString()});
   await g40SaveState(state);
   await g40RefreshChallengePost(task);
   await ctx.reply("✅ Челлендж обновлён.");
@@ -11933,10 +11992,13 @@ bot.action(/^g40_join:([A-Z0-9]+)$/i,async ctx=>{
   task.declined = (task.declined||[]).filter(x=>String(x.userId)!==String(ctx.from.id));
   task.scores = task.scores||{};
   task.scores[String(ctx.from.id)] = 0;
+  const participantName = [ctx.from.first_name,ctx.from.last_name].filter(Boolean).join(" ")||ctx.from.username||"Курьер";
+  await g40ChallengeLedger(ctx.from.id, participantName, -150, task, "entry");
+  task.entryFee = 150;
   task.participants.push({
     userId:String(ctx.from.id),
-    name:[ctx.from.first_name,ctx.from.last_name].filter(Boolean).join(" ")||ctx.from.username||"Курьер",
-    joinedAt:new Date().toISOString(),paid:false,hasScored:false
+    name:participantName,
+    joinedAt:new Date().toISOString(),paid:true,hasScored:false,entryFee:150
   });
   await g40SaveState(state);
   await ctx.answerCbQuery("Участие подтверждено");
@@ -11953,6 +12015,7 @@ bot.action(/^g40_skip:([A-Z0-9]+)$/i,async ctx=>{
     return ctx.answerCbQuery("После первого Зад+ выйти нельзя");
   }
   task.participants = (task.participants||[]).filter(x=>String(x.userId)!==uid);
+  if (person.paid) await g40ChallengeLedger(uid, person.name, 150, task, "refund");
   task.scores = task.scores||{};
   delete task.scores[uid];
   task.declined = task.declined||[];
@@ -11973,6 +12036,10 @@ bot.action(/^g40_challenge_winner:([A-Z0-9]+):(\d+)$/i,async ctx=>{
   const winner = (task.participants||[]).find(x=>String(x.userId)===String(ctx.match[2]));
   if (!winner) return ctx.answerCbQuery("Участник не найден");
   const changed = String(task.winnerId||"") !== String(winner.userId);
+  if (changed) {
+    if (task.winnerId) await g40ReverseChallengeLedger(task, "prize", ADMIN_IDS[0]);
+    await g40ChallengeLedger(winner.userId, winner.name, g40ChallengeBank(task), task, "prize");
+  }
   task.status = "completed";
   task.winnerId = String(winner.userId);
   task.winnerName = winner.name;
