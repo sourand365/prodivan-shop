@@ -8434,6 +8434,11 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
   if (mode === "mine") {
     const mine = data.find(x => String(x.userId) === userId) || {glovo:0,bolt:0,bolttr:0,ipost:0,personal:0,floors:0,challenge:0,tea:0,quests:0,total:0};
     const average = await v3AverageForPeriod(userId,period,key);
+    const ranked = data.slice().sort((a,b)=>(Number(b.total)||0)-(Number(a.total)||0));
+    const rankIndex = ranked.findIndex(x=>String(x.userId)===userId);
+    const rankText = rankIndex>=0 ? "#"+(rankIndex+1) : "—";
+    const bestDay = await v3BestDayForPeriod(userId,period,key);
+    const bestText = bestDay.total>0 ? bestDay.total+" грн • "+bestDay.date : "—";
     const savedGoal = state.goals?.[period]?.[userId];
     const archivedGoal = state.goalHistory?.[period]?.[key]?.goals?.[userId];
     const target = savedGoal?.periodKey===key ? Number(savedGoal.target)||0 : Number(archivedGoal?.target)||0;
@@ -8444,7 +8449,8 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
     } else {
       text += `\n🎯 Цель ${period==="week"?"недели":"месяца"} не установлена`;
     }
-    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],["Среднее за рабочий день",average.average+" грн"]];
+    text += `\n📅 Рабочих дней — ${average.days}\n🏅 Место в топе — ${rankText}\n🏆 Лучший день — ${bestText}`;
+    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],["Рабочих дней",String(average.days)],["Место в топе",rankText],["Лучший день",bestText],["Среднее за рабочий день",average.average+" грн"]];
     const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
     if (ctx.callbackQuery?.message?.photo?.length) {
       try {
