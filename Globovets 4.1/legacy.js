@@ -8111,7 +8111,7 @@ async function finalEarningsShowPeriod(
       const rows = [
         ["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],
         ["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],
-        ["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],["Челлендж",(Number(mine.challenge)||0)+" грн"],
+        ["Этажи",mine.floors+" грн"],["Квесты",mine.quests+" грн"],["Челлендж",(Number(mine.challenge)||0)+" грн"],
         ["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],
         ["Среднее за рабочий день",average.average+" грн"]
       ];
@@ -8436,7 +8436,7 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
     } else {
       text += `\n🎯 Цель ${period==="week"?"недели":"месяца"} не установлена`;
     }
-    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["Чаевые",mine.tea+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],["Среднее за рабочий день",average.average+" грн"]];
+    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],["Среднее за рабочий день",average.average+" грн"]];
     const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
     if (ctx.callbackQuery?.message?.photo?.length) {
       try {
