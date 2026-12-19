@@ -6989,7 +6989,9 @@ async function v3BuildMyDayCard(report, dateText, rankText, rankPosition, goalTa
             ? '<path d="M145 '+(y-25)+'c-15 0-23 11-23 24 0 18 23 42 23 42s23-24 23-42c0-13-8-24-23-24z" fill="#ff653f"/><circle cx="145" cy="'+(y-1)+'" r="7" fill="#1a0d08"/>'
             : i===4
               ? '<text x="145" y="'+(y+10)+'" fill="#f4d36d" font-size="45" font-style="italic" font-weight="900" text-anchor="middle">Лч</text>'
-              : '<g transform="translate(116 '+(y-32)+')" fill="none" stroke="#f4c84d" stroke-width="7"><rect x="0" y="14" width="62" height="48"/><path d="M12 14V0h38v14M15 28h8m15 0h8m-31 15h8m15 0h8m-31 15h8m15 0h8"/></g>';
+              : i===5
+                ? '<g transform="translate(116 '+(y-32)+')" fill="none" stroke="#f4c84d" stroke-width="7"><rect x="0" y="14" width="62" height="48"/><path d="M12 14V0h38v14M15 28h8m15 0h8m-31 15h8m15 0h8m-31 15h8m15 0h8"/></g>'
+                : '<text x="145" y="'+(y+10)+'" fill="#e7b83e" font-size="52" font-weight="900" text-anchor="middle">★</text>';
     return '<path d="M72 '+(y+28)+'H1154" stroke="#9a7428" stroke-width="2"/>'+icon+
       '<text x="238" y="'+(y+8)+'" fill="#ffffff" font-size="40" font-weight="700">'+safe(r[0])+'</text>'+
       '<text x="1132" y="'+(y+8)+'" fill="#ffffff" font-size="39" font-weight="800" text-anchor="end">'+fmt(r[1])+' грн</text>';
