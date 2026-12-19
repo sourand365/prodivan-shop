@@ -12034,11 +12034,11 @@ bot.action(/^g40_join:([A-Z0-9]+)$/i,async ctx=>{
   task.scores[String(ctx.from.id)] = 0;
   const participantName = [ctx.from.first_name,ctx.from.last_name].filter(Boolean).join(" ")||ctx.from.username||"Курьер";
   const entryFee = Number(task.entryFee ?? 150);
-  await g40ChallengeLedger(ctx.from.id, participantName, -entryFee, task, "entry");
+  if (entryFee > 0) await g40ChallengeLedger(ctx.from.id, participantName, -entryFee, task, "entry");
   task.participants.push({
     userId:String(ctx.from.id),
     name:participantName,
-    joinedAt:new Date().toISOString(),paid:true,hasScored:false,entryFee
+    joinedAt:new Date().toISOString(),paid:entryFee>0,hasScored:false,entryFee
   });
   await g40SaveState(state);
   await ctx.answerCbQuery("Участие подтверждено");
@@ -12057,7 +12057,8 @@ bot.action(/^g40_skip:([A-Z0-9]+)$/i,async ctx=>{
   task.participants = (task.participants||[]).filter(x=>String(x.userId)!==uid);
   if (person.paid) {
     await g40ReverseChallengeLedger(task, "entry", ADMIN_IDS[0], uid);
-    await g40ChallengeLedger(uid, person.name, Number(person.entryFee ?? task.entryFee ?? 150), task, "refund:" + Date.now());
+    const refund = Number(person.entryFee ?? task.entryFee ?? 150);
+    if (refund > 0) await g40ChallengeLedger(uid, person.name, refund, task, "refund:" + Date.now());
   }
   task.scores = task.scores||{};
   delete task.scores[uid];
