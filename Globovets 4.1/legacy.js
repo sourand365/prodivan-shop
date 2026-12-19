@@ -12083,7 +12083,8 @@ bot.action(/^g40_challenge_winner:([A-Z0-9]+):(\d+)$/i,async ctx=>{
   const changed = String(task.winnerId||"") !== String(winner.userId);
   if (changed) {
     if (task.winnerId) await g40ReverseChallengeLedger(task, "prize", ADMIN_IDS[0]);
-    await g40ChallengeLedger(winner.userId, winner.name, g40ChallengePrize(task), task, "prize");
+    const prize = g40ChallengePrize(task);
+    if (prize > 0) await g40ChallengeLedger(winner.userId, winner.name, prize, task, "prize");
   }
   task.status = "completed";
   task.winnerId = String(winner.userId);
