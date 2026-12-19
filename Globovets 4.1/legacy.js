@@ -8422,7 +8422,7 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
   if (mode === "mine") {
     const mine = data.find(x => String(x.userId) === userId) || {glovo:0,bolt:0,bolttr:0,ipost:0,personal:0,floors:0,tea:0,quests:0,total:0};
     const average = await v3AverageForPeriod(userId,period,key);
-    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]];
+    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["Чаевые",mine.tea+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]];
     const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.0");
     await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:periodKeyboard});
     return;
@@ -8895,6 +8895,22 @@ async function finalEarningsPeriodEntriesForKey(
   }
 
 
+  // Финансовые записи челленджей включаем в историческую неделю и месяц.
+  for (const record of state.records || []) {
+    if (record.type !== "challenge" || record.canceledAt) continue;
+    const parsed = finalEarningsParseDate(record.dateKey);
+    if (!parsed) continue;
+    const key = period === "week" ? finalEarningsWeekKey(parsed) : finalEarningsMonthKey(parsed);
+    if (key !== currentKey) continue;
+    const id = String(record.userId);
+    if (!totals[id]) {
+      totals[id] = { userId:id, name:record.name || state.users?.[id]?.name || "Неизвестный",
+        glovo:0, bolt:0, ipost:0, bolttr:0, personal:0, quests:0, floors:0, tea:0, challenge:0 };
+    }
+    totals[id].challenge = (Number(totals[id].challenge) || 0) + (Number(record.amount) || 0);
+    if (record.name) totals[id].name = record.name;
+  }
+
   return Object.values(
     totals
   ).map(
@@ -8910,7 +8926,8 @@ async function finalEarningsPeriodEntriesForKey(
         item.personal +
         item.quests +
         item.floors +
-        item.tea
+        item.tea +
+        (Number(item.challenge) || 0)
     })
   );
 }
