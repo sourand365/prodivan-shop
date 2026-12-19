@@ -8601,15 +8601,18 @@ async function finalEarningsFinalizeWeek() {
       );
     }
 
-    state.goalHistory.week[
-      previousWeek
-    ] = {
-
-      published:
-        true,
-
-      lines:
-        lines
+    const previousGoalHistory = state.goalHistory.week[previousWeek] || {};
+    const archivedGoals = {...(previousGoalHistory.goals || {})};
+    for (const [userId,goal] of Object.entries(state.goals.week || {})) {
+      if (goal?.periodKey === previousWeek && Number(goal.target) > 0) {
+        archivedGoals[userId] = {target:Number(goal.target),setAt:goal.setAt||null};
+      }
+    }
+    state.goalHistory.week[previousWeek] = {
+      ...previousGoalHistory,
+      published:true,
+      lines,
+      goals:archivedGoals
     };
 
     await finalEarningsSave(
