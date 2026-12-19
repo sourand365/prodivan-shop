@@ -8056,7 +8056,7 @@ async function finalEarningsShowPeriod(
         ["Рабочих дней",String(average.days)],["Место в топе",rankText],["Лучший день",bestText],
         ["Среднее за рабочий день",average.average+" грн"]
       ];
-      const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.1");
+      const card = await g40MakeApprovedCard(period,mine,data.currentKey,rankIndex>=0?rankIndex+1:"—",target);
       await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:{inline_keyboard:[[{text:"⬅️ Предыдущая",callback_data:`final_period_prev:${period}:${data.currentKey}:mine`},{text:"Следующая ➡️",callback_data:`final_period_next:${period}:${data.currentKey}:mine`}]]}});
       return;
     }
@@ -11878,13 +11878,17 @@ bot.action("g40_myach",async ctx=>{
 });
 bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
 bot.action("g40_myday",async ctx=>{
-  await ctx.answerCbQuery();
-  const userId=String(ctx.from.id),dateKey=finalEarningsToday(),report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
-  const goal=state.goals?.day?.[userId],target=goal?.dateKey===v3DateISO(dateKey)?Number(goal.target)||0:0;
-  const entries=await finalEarningsBuildDay(dateKey),idx=entries.findIndex(x=>String(x.userId)===userId);
-  const title=(state.titles&&Object.entries(state.titles).find(([,v])=>(v.holders||[]).some(h=>String(h.userId)===userId)));
-  const png=await v3BuildMyDayCard(report,finalEarningsDotDate(finalEarningsParseDate(dateKey)),title?(V3_TITLES.find(x=>x.id===title[0])?.name||"КУРЬЕР"):"КУРЬЕР НА ЛИНИИ",idx<0?"—":idx+1,target);
-  await ctx.replyWithPhoto({source:png},{caption:"💰 МОЙ ДЕНЬ"});
+  try {
+    await ctx.answerCbQuery();
+    const userId=String(ctx.from.id),dateKey=finalEarningsToday(),report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
+    const goal=state.goals?.day?.[userId],target=goal?.dateKey===v3DateISO(dateKey)?Number(goal.target)||0:0;
+    const entries=await finalEarningsBuildDay(dateKey),idx=entries.findIndex(x=>String(x.userId)===userId);
+    const png=await v3BuildMyDayCard(report,dateKey,idx<0?"—":idx+1,idx<0?"—":idx+1,target);
+    await ctx.replyWithPhoto({source:png},{caption:"💰 МОЙ ДЕНЬ"});
+  } catch(error) {
+    console.error("GLOBOVETS MY DAY CARD ERROR:",error);
+    try { await ctx.reply("Не удалось сформировать карточку дня. Проверь assets/card_my_day.webp и журнал запуска бота."); } catch {}
+  }
 });
 bot.action("g40_week",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","mine");});
 bot.action("g40_month",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","mine");});
