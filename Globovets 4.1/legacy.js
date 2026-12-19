@@ -7096,7 +7096,8 @@ bot.hears(
         console.error("MY DAY CARD ERROR:",imageError);
         const rows = [
           ["Glovo",report.glovo],["Bolt",report.bolt],["Bolt TR",report.bolttr],
-          ["IPost",report.ipost],["Лч",report.personal],["Этажи",report.floors]
+          ["IPost",report.ipost],["Лч",report.personal],["Этажи",report.floors],
+          ["Челлендж",report.challenge]
         ];
         await ctx.reply(
           "💰 МОЙ ДЕНЬ\n📅 "+dateText+"\n👑 "+rankText+
@@ -7104,7 +7105,7 @@ bot.hears(
           "\n\n📝 Подробнее:\n"+rows.map(row=>row[0]+" — "+(Number(row[1])||0)+" грн").join("\n")+
           "\n☕ Чаевые — "+(Number(report.tea)||0)+" грн"+
           "\n\n💰 Заработано за день — "+report.total+" грн"+
-          (goalTarget ? "\n🎯 Цель дня — "+goalTarget+" грн ("+percent+"%)\n🟢 Сверх цели: +"+Math.max(0,report.total-goalTarget)+" грн" : "")
+          (goalTarget ? "\n🎯 Цель дня — "+goalTarget+" грн ("+percent+"%)" : "")
         );
       }
     } catch (error) {
