@@ -78,6 +78,12 @@ try {
 
     Write-Host "Creating a full backup (excluding node_modules)..."
     Copy-InstallTree -From $root -To $backup -SkipRuntime $true
+    if (-not (Test-Path -LiteralPath (Join-Path $backup ".env")) -or -not (Test-Path -LiteralPath (Join-Path $backup "data\globovets.sqlite"))) {
+        throw "Backup validation failed. The original installation has not been changed."
+    }
+    if ((Get-Item -LiteralPath (Join-Path $backup "data\globovets.sqlite")).Length -le 0) {
+        throw "Backup database is empty. The original installation has not been changed."
+    }
     $backupReady = $true
 
     Write-Host "Applying 4.1 files. Keeping .env and data unchanged..."
