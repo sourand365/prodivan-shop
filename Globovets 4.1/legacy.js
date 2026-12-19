@@ -8107,11 +8107,13 @@ async function finalEarningsShowPeriod(
 
       const average = await v3AverageForPeriod(userId, period, data.currentKey);
       text += "\n📊 Среднее за рабочий день — " + average.average + " грн (" + average.days + " дн.)";
+      const goalPercent = target>0 ? finalEarningsGoalPercent(mine.total,target) : 0;
       const rows = [
         ["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],
         ["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],
         ["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],["Челлендж",(Number(mine.challenge)||0)+" грн"],
-        ["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]
+        ["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],
+        ["Среднее за рабочий день",average.average+" грн"]
       ];
       const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.1");
       await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:{inline_keyboard:[[{text:"⬅️ Предыдущая",callback_data:`final_period_prev:${period}:${data.currentKey}:mine`},{text:"Следующая ➡️",callback_data:`final_period_next:${period}:${data.currentKey}:mine`}]]}});
