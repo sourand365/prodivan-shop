@@ -11525,7 +11525,7 @@ function g40ChallengeBank(task) {
   return (task.participants||[]).reduce((sum,person)=>sum+(Number(person.entryFee ?? task.entryFee ?? 150)||0),0);
 }
 function g40ChallengePrize(task) {
-  const match = String(task.reward || "").match(/(\d+(?:[.,]\d+)?)/);
+  const match = String(task.reward || "").match(/(\d+(?:[.,]\d+)?)\s*(?:грн|грив(?:ня|ні|ень)?)/i);
   if (match) return Math.round(Number(match[1].replace(",", ".")));
   return g40ChallengeBank(task);
 }
@@ -11994,6 +11994,7 @@ bot.hears(/^изменить челлендж\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async
   if (!task) return ctx.reply("❌ Активный челлендж не найден.");
   const fee = p[4] ? Number(p[4].replace(",",".")) : Number(task.entryFee)||150;
   if (!Number.isSafeInteger(fee)||fee<0) return ctx.reply("❌ Взнос должен быть целым числом от 0 грн.");
+  if ((task.participants||[]).length && fee !== Number(task.entryFee ?? 150)) return ctx.reply("❌ Нельзя менять взнос после вступления участников. Создай новый челлендж с нужной суммой.");
   Object.assign(task,{title:p[1],conditions:p[2],reward:p[3]||task.reward,entryFee:fee,updatedAt:new Date().toISOString()});
   await g40SaveState(state);
   await g40RefreshChallengePost(task);
