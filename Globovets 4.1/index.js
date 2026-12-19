@@ -182,8 +182,12 @@ async function start() {
     console.log("Восстановлена резервная копия:", fileName, "Перезапусти бота.");
     setTimeout(() => process.exit(0), 1200);
   };
-  new Function("bot", "db", "__globovetsZlib", "__globovetsSharp", "__globovetsBackupNow", "__globovetsListBackups", "__globovetsRestoreBackup", legacySource)(
-    bot, db, require("node:zlib"), require("sharp"),
+  new Function("bot", "db", "__globovetsZlib", "__globovetsSharp", "__globovetsCardTemplates", "__globovetsBackupNow", "__globovetsListBackups", "__globovetsRestoreBackup", legacySource)(
+    bot, db, require("node:zlib"), require("sharp"), {
+      day: fs.existsSync(path.join(__dirname, "assets", "card_my_day.webp")) ? fs.readFileSync(path.join(__dirname, "assets", "card_my_day.webp")) : null,
+      week: fs.existsSync(path.join(__dirname, "assets", "card_my_week.webp")) ? fs.readFileSync(path.join(__dirname, "assets", "card_my_week.webp")) : null,
+      month: fs.existsSync(path.join(__dirname, "assets", "card_my_month.webp")) ? fs.readFileSync(path.join(__dirname, "assets", "card_my_month.webp")) : null
+    },
     makeBackup,
     () => fs.readdirSync(BACKUP_DIR).filter(n => /^globovets-.*\.sqlite$/.test(n)).map(n => ({name:n,time:fs.statSync(path.join(BACKUP_DIR,n)).mtimeMs})).sort((a,b)=>b.time-a.time),
     restoreBackup
