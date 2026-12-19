@@ -6958,9 +6958,66 @@ function v3EscapeSvg(value) {
   }[char]));
 }
 
+function g40ApprovedDateLabel(period,key) {
+  if (period === "day") return String(key||"");
+  if (period === "week") {
+    const start = new Date(String(key)+"T00:00:00Z");
+    const end = new Date(start); end.setUTCDate(end.getUTCDate()+6);
+    const fmt = d => d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"});
+    return fmt(start)+" – "+fmt(end);
+  }
+  const [y,m] = String(key).split("-").map(Number);
+  const start = new Date(Date.UTC(y,m-1,1)), end = new Date(Date.UTC(y,m,0));
+  const fmt = d => d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"});
+  return fmt(start)+" – "+fmt(end);
+}
+
+async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) {
+  const templates = __globovetsCardTemplates || {};
+  const template = templates[period];
+  if (!template) return null;
+  const sharp = __globovetsSharp;
+  const width = 768, height = 1536;
+  const total = Number(data.total)||0, goal = Math.max(0,Number(goalTarget)||0);
+  const percent = goal ? Math.round(total/goal*100) : 0;
+  const fmt = n => (Number(n)||0).toLocaleString("ru-RU");
+  const esc = v3EscapeSvg;
+  const rank = rankPosition && rankPosition !== "—" ? String(rankPosition).replace(/^#/,'') : "—";
+  const surplus = goal && total>goal ? "+"+fmt(total-goal)+" грн" : (goal ? "До цели: "+fmt(goal-total)+" грн" : "Цель не задана");
+  const rows = [data.glovo,data.bolt,data.bolttr,data.ipost,data.personal,data.floors,data.challenge];
+  const ys = [865,935,1005,1075,1145,1215,1285];
+  const date = g40ApprovedDateLabel(period,key);
+  const title = period === "day" ? "Мой день" : period === "week" ? "Моя неделя" : "Мой месяц";
+  const overlay = '<svg xmlns="http://www.w3.org/2000/svg" width="768" height="1536" viewBox="0 0 768 1536">'+
+    '<defs><linearGradient id="mask" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#080704" stop-opacity=".97"/><stop offset="1" stop-color="#030303" stop-opacity=".99"/></linearGradient></defs>'+
+    '<rect x="180" y="126" width="490" height="66" rx="12" fill="url(#mask)"/>'+
+    '<rect x="58" y="315" width="180" height="125" rx="12" fill="url(#mask)"/>'+
+    '<rect x="130" y="470" width="520" height="102" rx="14" fill="url(#mask)"/>'+
+    '<rect x="205" y="580" width="410" height="70" rx="12" fill="url(#mask)"/>'+
+    '<rect x="52" y="657" width="665" height="55" rx="28" fill="#071004" stroke="#b88a22" stroke-width="2"/>'+
+    '<rect x="60" y="665" width="649" height="39" rx="20" fill="#1b260c"/>'+
+    '<rect x="60" y="665" width="'+(649*Math.max(0,Math.min(100,percent))/100)+'" height="39" rx="20" fill="#28ef12"/>'+
+    '<rect x="52" y="718" width="665" height="73" rx="10" fill="url(#mask)"/>'+
+    '<rect x="472" y="810" width="250" height="485" rx="10" fill="url(#mask)"/>'+
+    '<rect x="155" y="1380" width="205" height="115" rx="10" fill="url(#mask)"/>'+
+    '<rect x="450" y="1380" width="280" height="115" rx="10" fill="url(#mask)"/>'+
+    '<text x="200" y="173" fill="#fff" font-size="29" font-weight="800">'+esc(date)+'</text>'+
+    '<text x="145" y="397" fill="#ffdb27" font-size="68" font-weight="1000" text-anchor="middle">#'+esc(rank)+'</text>'+
+    '<text x="400" y="550" fill="#fff" font-size="68" font-weight="1000" text-anchor="middle">'+esc(fmt(total))+' грн</text>'+
+    '<text x="410" y="633" fill="#20ef16" font-size="45" font-weight="1000" text-anchor="middle">'+esc(surplus)+'</text>'+
+    '<text x="60" y="770" fill="#fff" font-size="34" font-style="italic">Цель: '+(goal?esc(fmt(goal))+" грн":"не задана")+'</text>'+
+    '<text x="705" y="770" fill="#25ef19" font-size="42" font-weight="1000" text-anchor="end">'+(goal?esc(percent)+"%":"—")+'</text>'+
+    rows.map((value,i)=>'<text x="705" y="'+ys[i]+'" fill="'+(i===6?'#ffdf20':'#fff')+'" font-size="31" font-weight="900" text-anchor="end">'+esc(fmt(value))+' грн</text>').join('')+
+    '<text x="205" y="1465" fill="#ffdc26" font-size="54" font-weight="1000">#'+esc(rank)+'</text>'+
+    '<text x="590" y="1465" fill="#20ef16" font-size="42" font-weight="1000" text-anchor="middle">+'+esc(fmt(data.tea))+' грн</text>'+
+    '</svg>';
+  return sharp(template).resize(width,height,{fit:"fill"}).composite([{input:Buffer.from(overlay)}]).png().toBuffer();
+}
 async function v3BuildMyDayCard(report, dateText, rankText, rankPosition, goalTarget) {
   const sharp = __globovetsSharp;
   const safe = v3EscapeSvg;
+  const approved = await g40MakeApprovedCard("day",report,dateText,rankPosition,goalTarget);
+  if (approved) return approved;
   const width = 1229, height = 1536;
   const goal = Number(goalTarget) > 0 ? Number(goalTarget) : 0;
   const total = Number(report.total) || 0;
@@ -8451,7 +8508,9 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
     }
     text += `\n📅 Рабочих дней — ${average.days}\n🏅 Место в топе — ${rankText}\n🏆 Лучший день — ${bestText}`;
     const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],["Рабочих дней",String(average.days)],["Место в топе",rankText],["Лучший день",bestText],["Среднее за рабочий день",average.average+" грн"]];
-    const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
+    const periodRank = rankIndex >= 0 ? rankIndex+1 : "—";
+    const approvedCard = await g40MakeApprovedCard(period,mine,key,periodRank,target);
+    const card = approvedCard || await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
     if (ctx.callbackQuery?.message?.photo?.length) {
       try {
         await ctx.editMessageMedia(
