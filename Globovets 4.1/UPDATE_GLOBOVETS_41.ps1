@@ -96,7 +96,12 @@ catch {
         Write-Host "Restoring files from backup..."
         foreach ($path in $changed) {
             $old = Join-Path $backup $path
-            if (Test-Path $old) { Copy-Item -LiteralPath $old -Destination (Join-Path $root $path) -Force }
+            $destination = Join-Path $root $path
+            if (Test-Path $old) {
+                Copy-Item -LiteralPath $old -Destination $destination -Force
+            } elseif (Test-Path $destination) {
+                Remove-Item -LiteralPath $destination -Force
+            }
         }
         Write-Host "Rollback finished."
     }
