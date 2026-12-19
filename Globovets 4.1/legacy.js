@@ -11522,7 +11522,7 @@ function g40ChallengeRanking(task) {
   })).sort((a,b) => b.score-a.score || String(a.joinedAt).localeCompare(String(b.joinedAt)) || a.name.localeCompare(b.name,"ru"));
 }
 function g40ChallengeBank(task) {
-  return 150 * ((task.participants||[]).length);
+  return (task.participants||[]).reduce((sum,person)=>sum+(Number(person.entryFee ?? task.entryFee ?? 150)||0),0);
 }
 function g40ChallengePrize(task) {
   const match = String(task.reward || "").match(/(\d+(?:[.,]\d+)?)/);
@@ -11962,8 +11962,8 @@ bot.hears(/^создать челлендж\s*\|\s*(.+)$/i,async ctx=>{
     return ctx.reply("Формат: Создать челлендж | Название | Условия | Награда | Взнос");
   }
   const reward = parts[3] || "По решению администратора";
-  const fee = parts[4] ? Number(parts[4].replace(",",".")) : 0;
-  if (!Number.isFinite(fee) || fee<0) return ctx.reply("❌ Проверь сумму взноса.");
+  const fee = parts[4] ? Number(parts[4].replace(",",".")) : 150;
+  if (!Number.isSafeInteger(fee) || fee<0) return ctx.reply("❌ Взнос должен быть целым числом от 0 грн.");
   const state = await g40GetState();
   if ((state.tasks||[]).some(x=>x.status==="active")) {
     return ctx.reply("❌ Уже есть активный челлендж.");
@@ -11973,7 +11973,7 @@ bot.hears(/^создать челлендж\s*\|\s*(.+)$/i,async ctx=>{
   const id = Date.now().toString(36).toUpperCase();
   const task = {
     id,type:"challenge",title:parts[1],conditions:parts[2],reward,
-    deadline:"Сегодня, 23:30",entryFee:150,
+    deadline:"Сегодня, 23:30",entryFee:fee,
     participants:[],declined:[],scores:{},hasScoredBy:{},reportedSlots:[],
     status:"active",dayKey:g40KyivClock().dayKey,
     createdAt:new Date().toISOString(),createdBy:String(ctx.from.id)
@@ -11992,9 +11992,9 @@ bot.hears(/^изменить челлендж\s+([A-Z0-9]+)\s*\|\s*(.+)$/i,async
   const state = await g40GetState();
   const task = (state.tasks||[]).find(x=>x.id===id && x.status==="active");
   if (!task) return ctx.reply("❌ Активный челлендж не найден.");
-  const fee = p[4] ? Number(p[4].replace(",",".")) : Number(task.entryFee)||0;
-  if (!Number.isFinite(fee)||fee<0) return ctx.reply("❌ Неверный взнос.");
-  Object.assign(task,{title:p[1],conditions:p[2],reward:p[3]||task.reward,entryFee:150,updatedAt:new Date().toISOString()});
+  const fee = p[4] ? Number(p[4].replace(",",".")) : Number(task.entryFee)||150;
+  if (!Number.isSafeInteger(fee)||fee<0) return ctx.reply("❌ Взнос должен быть целым числом от 0 грн.");
+  Object.assign(task,{title:p[1],conditions:p[2],reward:p[3]||task.reward,entryFee:fee,updatedAt:new Date().toISOString()});
   await g40SaveState(state);
   await g40RefreshChallengePost(task);
   await ctx.reply("✅ Челлендж обновлён.");
@@ -12033,12 +12033,12 @@ bot.action(/^g40_join:([A-Z0-9]+)$/i,async ctx=>{
   task.scores = task.scores||{};
   task.scores[String(ctx.from.id)] = 0;
   const participantName = [ctx.from.first_name,ctx.from.last_name].filter(Boolean).join(" ")||ctx.from.username||"Курьер";
-  await g40ChallengeLedger(ctx.from.id, participantName, -150, task, "entry");
-  task.entryFee = 150;
+  const entryFee = Number(task.entryFee ?? 150);
+  await g40ChallengeLedger(ctx.from.id, participantName, -entryFee, task, "entry");
   task.participants.push({
     userId:String(ctx.from.id),
     name:participantName,
-    joinedAt:new Date().toISOString(),paid:true,hasScored:false,entryFee:150
+    joinedAt:new Date().toISOString(),paid:true,hasScored:false,entryFee
   });
   await g40SaveState(state);
   await ctx.answerCbQuery("Участие подтверждено");
@@ -12057,7 +12057,7 @@ bot.action(/^g40_skip:([A-Z0-9]+)$/i,async ctx=>{
   task.participants = (task.participants||[]).filter(x=>String(x.userId)!==uid);
   if (person.paid) {
     await g40ReverseChallengeLedger(task, "entry", ADMIN_IDS[0], uid);
-    await g40ChallengeLedger(uid, person.name, 150, task, "refund:" + Date.now());
+    await g40ChallengeLedger(uid, person.name, Number(person.entryFee ?? task.entryFee ?? 150), task, "refund:" + Date.now());
   }
   task.scores = task.scores||{};
   delete task.scores[uid];
