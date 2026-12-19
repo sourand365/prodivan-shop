@@ -29,3 +29,18 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Check JavaScript syntax
         run: npm run check
+  updater-syntax:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Parse PowerShell updater
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/Globovets 4.1/UPDATE_GLOBOVETS_41.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List | Out-String | Write-Error
+            exit 1
+          }
