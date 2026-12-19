@@ -62,7 +62,7 @@ try {
     }
 
     Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
-    foreach ($required in @("index.js", "legacy.js", "package.json", "package-lock.json")) {
+    foreach ($required in @("index.js", "legacy.js", "package.json", "package-lock.json", "assets\card_my_day.webp", "assets\card_my_week.webp", "assets\card_my_month.webp")) {
         if (-not (Test-Path -LiteralPath (Join-Path $source $required))) {
             throw ("Source validation failed. Missing: " + $required)
         }
@@ -72,6 +72,8 @@ try {
     if ([string]$targetPackage.version -ne "4.1.0") {
         throw ("GitHub source is not marked as 4.1.0. Found: " + [string]$targetPackage.version + ". Nothing was changed.")
     }
+
+    foreach ($card in @("card_my_day.webp", "card_my_week.webp", "card_my_month.webp")) { if ((Get-Item -LiteralPath (Join-Path $source ("assets\" + $card))).Length -lt 10000) { throw ("Card asset failed validation: " + $card) } }
 
     $sourceLegacy = Get-Item -LiteralPath (Join-Path $source "legacy.js")
     if ($sourceLegacy.Length -lt 100000) { throw "Source legacy.js failed size validation." }
