@@ -8426,6 +8426,17 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
     const average = await v3AverageForPeriod(userId,period,key);
     const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["Чаевые",mine.tea+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]];
     const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
+    if (ctx.callbackQuery?.message?.photo?.length) {
+      try {
+        await ctx.editMessageMedia(
+          {type:"photo",media:{source:card},caption:text},
+          {reply_markup:periodKeyboard}
+        );
+        return;
+      } catch (error) {
+        console.warn("Не удалось обновить карточку периода:",error.message||error);
+      }
+    }
     await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:periodKeyboard});
     return;
   }
