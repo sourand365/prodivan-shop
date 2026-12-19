@@ -8106,6 +8106,13 @@ async function finalEarningsShowPeriod(
       }
 
       const average = await v3AverageForPeriod(userId, period, data.currentKey);
+      const rankIndex = data.result.findIndex(x=>String(x.userId)===userId);
+      const bestDay = await v3BestDayForPeriod(userId,period,data.currentKey);
+      const rankText = rankIndex>=0 ? "#"+(rankIndex+1) : "—";
+      const bestText = bestDay.total>0 ? bestDay.total+" грн • "+bestDay.date : "—";
+      text += "\n📅 Рабочих дней — " + average.days;
+      text += "\n🏅 Место в топе — " + rankText;
+      text += "\n🏆 Лучший день — " + bestText;
       text += "\n📊 Среднее за рабочий день — " + average.average + " грн (" + average.days + " дн.)";
       const goalPercent = target>0 ? finalEarningsGoalPercent(mine.total,target) : 0;
       const rows = [
@@ -8113,6 +8120,7 @@ async function finalEarningsShowPeriod(
         ["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],
         ["Этажи",mine.floors+" грн"],["Квесты",mine.quests+" грн"],["Челлендж",(Number(mine.challenge)||0)+" грн"],
         ["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],
+        ["Рабочих дней",String(average.days)],["Место в топе",rankText],["Лучший день",bestText],
         ["Среднее за рабочий день",average.average+" грн"]
       ];
       const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.1");
