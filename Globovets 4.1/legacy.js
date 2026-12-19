@@ -11772,7 +11772,7 @@ async function g40NotifyChallengeScore(ctx, task, userId, change) {
 async function g40FinishChallenge(task, state, clock) {
   const total = g40ChallengeRanking(task).reduce((sum,p)=>sum+p.score,0);
   task.closedAt = new Date().toISOString();
-  task.status = total>0 ? "awaiting_winner" : "cancelled";
+  task.status = (task.participants||[]).length>0 ? "awaiting_winner" : "cancelled";
   state.tasks = (state.tasks||[]).filter(x=>x.id!==task.id);
   state.taskArchive = state.taskArchive||[];
   if (!state.taskArchive.some(x=>x.id===task.id)) state.taskArchive.push(task);
