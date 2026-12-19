@@ -7045,19 +7045,14 @@ async function v3BuildMyDayCard(report, dateText, rankText, rankPosition, goalTa
   '<text x="206" y="674" fill="#d8d8d8" font-size="31" font-style="italic" font-weight="900">МЕСТО В ТОПЕ ДНЯ</text>'+
   '<text x="410" y="735" fill="#ffffff" font-size="62" font-weight="1000" text-anchor="middle">#'+safe(rankPosition||"—")+'</text>'+
   '<path d="M532 635V738" stroke="#b88b2b" stroke-width="3"/>'+
-  '<text x="680" y="690" fill="#38ef4a" font-size="57" font-style="italic" font-weight="1000" text-anchor="middle">+'+fmt(overGoal)+' грн</text>'+
-  '<text x="680" y="730" fill="#e5e5e5" font-size="27" font-style="italic" font-weight="800" text-anchor="middle">СВЕРХ ЦЕЛИ</text>'+
+  '<text x="680" y="690" fill="#ffdc45" font-size="57" font-style="italic" font-weight="1000" text-anchor="middle">+'+tea+' грн</text>'+
+  '<text x="680" y="730" fill="#e5e5e5" font-size="27" font-style="italic" font-weight="800" text-anchor="middle">ЧАЕВЫЕ</text>'+
   goalRing+
   '<!-- details section -->'+
   '<path d="M30 800L64 770H1160L1200 810V1275L1160 1300H65L28 1264Z" fill="url(#panel)" stroke="url(#gold)" stroke-width="6"/>'+
   '<text x="74" y="855" fill="#ffdb3e" font-size="55" font-style="italic" font-weight="1000">/// ПОДРОБНЕЕ</text>'+
   '<path d="M52 875H1172" stroke="#c39429" stroke-width="3"/>'+
   rowSvg+
-  '<!-- separate tips plate -->'+
-  '<path d="M36 1320L70 1298H1155L1190 1330V1450L1154 1478H70L36 1448Z" fill="url(#tea)" stroke="url(#gold)" stroke-width="7" filter="url(#glow)"/>'+
-  '<g transform="translate(86 1340)"><ellipse cx="62" cy="91" rx="70" ry="17" fill="#e7b52c"/><path d="M16 24h86l-8 61H25Z" fill="#d99a16" stroke="#ffe276" stroke-width="6"/><path d="M101 38q58-10 34 40q-9 18-36 6" fill="none" stroke="#ffd44b" stroke-width="9"/><path d="M35 10q-14-25 4-45m24 45q-12-24 5-43m20 43q-10-20 6-37" fill="none" stroke="#ffe27a" stroke-width="5"/></g>'+
-  '<text x="278" y="1418" fill="#ffdb42" font-size="66" font-style="italic" font-weight="1000">Чаевые</text>'+
-  '<text x="1135" y="1418" fill="#ffdc45" font-size="67" font-style="italic" font-weight="1000" text-anchor="end">+'+tea+' грн</text>'+
   '<path d="M30 1490H1198" stroke="url(#gold)" stroke-width="4"/>'+
   '<text x="70" y="1520" fill="#aeb0b0" font-size="24" font-style="italic" font-weight="800">GLOBOVETS • МОТОКУРЬЕР</text>'+
   '<circle cx="900" cy="1510" r="11" fill="#32ed42"/>'+
