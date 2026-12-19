@@ -8063,22 +8063,19 @@ async function finalEarningsShowPeriod(
             0
         };
 
+      const currentGoal =
+        data.state.goals?.[period]?.[userId];
+
+      const archivedGoal =
+        data.state.goalHistory?.[period]?.[data.currentKey]?.goals?.[userId];
+
       const goal =
-        data.state.goals?.[
-        period
-        ]?.[
-        userId
-        ];
+        currentGoal?.periodKey === data.currentKey
+          ? currentGoal
+          : archivedGoal;
 
       const target =
-        goal?.periodKey ===
-          data.currentKey
-
-          ? Number(
-            goal.target
-          ) || 0
-
-          : 0;
+        Number(goal?.target) || 0;
 
       let text =
         `${title}\n` +
