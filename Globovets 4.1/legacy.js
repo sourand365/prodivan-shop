@@ -7028,7 +7028,7 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
   const barX=58, barY=666, barW=657, barH=34;
   const rowBaselines=[856,925,994,1063,1132,1201,1270];
   const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+baseW+' '+baseH+'">'+
+    '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">'+
       '<defs><linearGradient id="g41progress" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#43ff25"/><stop offset="1" stop-color="#13d900"/></linearGradient></defs>'+
       masks.join("")+
       txt(205,177,date,34,"#fff","start",800)+
