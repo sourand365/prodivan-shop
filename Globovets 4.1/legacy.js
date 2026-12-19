@@ -7018,7 +7018,7 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
       txt(220,765,goal?fmt(goal)+" грн":"Не задана",34,"#fff","start",800)+
       txt(710,765,goal?percent+"%":"—",46,"#22ef18","end",900)+
       values.map((v,i)=>txt(708,rowBaselines[i],fmt(v)+" грн",33,i===6?(Number(v)<0?"#ff3030":"#ffdc26"):"#fff","end",800)).join("")+
-      txt(245,1450,"#"+rank,52,"#ffdc26","start",900)+
+      txt(177,1450,"# "+rank,52,"#ffdc26","start",900)+
       txt(585,1450,(Number(data.tea)<0?"−":"+")+fmt(Math.abs(Number(data.tea)||0))+" грн",42,"#22ef18","middle",900)+
     '</svg>';
 
