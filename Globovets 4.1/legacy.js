@@ -10274,6 +10274,29 @@ async function v3AverageForPeriod(userId, period, key) {
 
 
 
+async function v3BestDayForPeriod(userId, period, periodKey) {
+  const state = await finalEarningsLoad();
+  const dates = new Set(Object.keys(state.days || {}));
+  for (const record of state.records || []) {
+    if (record.type === "challenge" && !record.canceledAt && record.dateKey) dates.add(String(record.dateKey));
+  }
+  const tipsState = await loadTipsState();
+  await ensureTipsDay(tipsState);
+  if (tipsState.currentDate) dates.add(String(tipsState.currentDate));
+  for (const day of tipsState.archive || []) if (day?.date) dates.add(String(day.date));
+  let best = {total:0,date:"—"};
+  for (const dateKey of dates) {
+    const parsed = finalEarningsParseDate(dateKey);
+    if (!parsed) continue;
+    const key = period === "week" ? finalEarningsWeekKey(parsed) : finalEarningsMonthKey(parsed);
+    if (key !== periodKey) continue;
+    const report = await finalEarningsReport(String(userId), dateKey);
+    if ((Number(report.total)||0) > best.total) best = {total:Number(report.total)||0,date:finalEarningsDotDate(parsed)};
+  }
+  return best;
+}
+
+
 
 // ============================================================
 // V3 ACHIEVEMENTS SYSTEM — 25 awards, period-aware and persistent
