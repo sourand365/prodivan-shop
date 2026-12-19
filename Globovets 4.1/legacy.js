@@ -11845,9 +11845,9 @@ bot.hears(/^меню$/i,async ctx=>{
   const state=await g40GetState(),chatId=String(ctx.chat.id),oldId=state.menuMessages?.[chatId];
   if(!state.menuMessages)state.menuMessages={};
   if(oldId){
-    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.1.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
+    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.1.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
   }
-  const sent=await ctx.reply("🏍 GLOBOVETS 4.1.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
+  const sent=await ctx.reply("🏍 GLOBOVETS 4.1.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
   state.menuMessages[chatId]=sent.message_id;
   await g40SaveState(state);
 });
@@ -11944,7 +11944,7 @@ bot.hears(/^зад-$/i,async ctx=>{
   await g40NotifyChallengeScore(ctx,task,uid,"minus");
 });
 bot.action("g40_challenge_archive",async ctx=>{await ctx.answerCbQuery();await g40ShowChallengeArchive(ctx);});
-bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.1.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
+bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.1.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
 bot.action("g40_tasks",async ctx=>{await ctx.answerCbQuery();await g40ShowTasks(ctx);});
 bot.action("g40_task_create",async ctx=>{
   await ctx.answerCbQuery();
