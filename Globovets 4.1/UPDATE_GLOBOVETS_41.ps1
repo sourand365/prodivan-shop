@@ -15,6 +15,11 @@ if (-not (Test-Path -LiteralPath $packagePath)) { throw "package.json not found.
 if (-not (Test-Path -LiteralPath $envPath)) { throw ".env not found. Nothing was changed." }
 if (-not (Test-Path -LiteralPath $dbPath)) { throw "data\globovets.sqlite not found. Nothing was changed." }
 
+$nodeVersionText = (& node.exe --version 2>$null)
+if ($LASTEXITCODE -ne 0 -or $nodeVersionText -notmatch '^v?(\d+)\.') { throw "Could not determine Node.js version." }
+$nodeMajor = [int]$Matches[1]
+if ($nodeMajor -lt 20) { throw ("Node.js 20 or newer is required. Current: " + $nodeVersionText) }
+
 $installed = Get-Content -LiteralPath $packagePath -Raw | ConvertFrom-Json
 if ([string]$installed.version -notin @("4.0.1", "4.1.0")) {
     throw ("Unsupported installed version: " + [string]$installed.version + ". Expected 4.0.1 or 4.1.0.")
