@@ -11509,6 +11509,11 @@ function g40ChallengeRanking(task) {
 function g40ChallengeBank(task) {
   return 150 * ((task.participants||[]).length);
 }
+function g40ChallengePrize(task) {
+  const match = String(task.reward || "").match(/(\d+(?:[.,]\d+)?)/);
+  if (match) return Math.round(Number(match[1].replace(",", ".")));
+  return g40ChallengeBank(task);
+}
 async function g40ChallengeLedger(userId, name, amount, task, action) {
   const state = await v3LoadEarningsState();
   state.records = Array.isArray(state.records) ? state.records : [];
@@ -12061,7 +12066,7 @@ bot.action(/^g40_challenge_winner:([A-Z0-9]+):(\d+)$/i,async ctx=>{
   const changed = String(task.winnerId||"") !== String(winner.userId);
   if (changed) {
     if (task.winnerId) await g40ReverseChallengeLedger(task, "prize", ADMIN_IDS[0]);
-    await g40ChallengeLedger(winner.userId, winner.name, g40ChallengeBank(task), task, "prize");
+    await g40ChallengeLedger(winner.userId, winner.name, g40ChallengePrize(task), task, "prize");
   }
   task.status = "completed";
   task.winnerId = String(winner.userId);
