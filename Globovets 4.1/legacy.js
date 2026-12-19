@@ -7013,8 +7013,8 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
       txt(151,397,"#"+rank,67,"#ffdc26","middle",900)+
       txt(430,565,fmt(total)+" грн",73,"#fff","middle",900)+
       txt(420,642,delta,40,"#25ed19","middle",900)+
-      '<rect x="'+barX+'" y="'+barY+'" width="'+barW+'" height="'+barH+'" rx="18" fill="#151515"/>'+
-      '<rect x="'+barX+'" y="'+barY+'" width="'+(barW*progress/100)+'" height="'+barH+'" rx="18" fill="url(#g41progress)"/>'+
+      '<rect x="'+X(barX)+'" y="'+Y(barY)+'" width="'+X(barW)+'" height="'+Y(barH)+'" rx="'+X(18)+'" fill="#151515"/>'+
+      '<rect x="'+X(barX)+'" y="'+Y(barY)+'" width="'+X(barW*progress/100)+'" height="'+Y(barH)+'" rx="'+X(18)+'" fill="url(#g41progress)"/>'+
       txt(220,765,goal?fmt(goal)+" грн":"Не задана",34,"#fff","start",800)+
       txt(710,765,goal?percent+"%":"—",46,"#22ef18","end",900)+
       values.map((v,i)=>txt(708,rowBaselines[i],fmt(v)+" грн",33,i===6?(Number(v)<0?"#ff3030":"#ffdc26"):"#fff","end",800)).join("")+
