@@ -192,9 +192,9 @@ async function start() {
         return buffer;
       };
       return {
-        day: readTemplate("card_my_day.webp"),
-        week: readTemplate("card_my_week.webp"),
-        month: readTemplate("card_my_month.webp")
+        day: readTemplate("template_day.png"),
+        week: readTemplate("template_week.png"),
+        month: readTemplate("template_month.png")
       };
     })(),
     makeBackup,
