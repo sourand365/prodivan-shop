@@ -7000,37 +7000,15 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
   const baseW = 773, baseH = 1536;
   const sx = width/baseW, sy = height/baseH;
   const X = n => n*sx, Y = n => n*sy;
-  const mask = (x,y,w,h,rx=7) =>
-    '<rect x="'+X(x)+'" y="'+Y(y)+'" width="'+X(w)+'" height="'+Y(h)+'" rx="'+X(rx)+'" fill="#080706" fill-opacity=".96"/>';
   const txt = (x,y,value,size,color="#fff",anchor="end",weight=800) =>
     '<text x="'+X(x)+'" y="'+Y(y)+'" text-anchor="'+anchor+'" fill="'+color+'" font-family="Arial,sans-serif" font-size="'+X(size)+'" font-style="italic" font-weight="'+weight+'">'+esc(value)+'</text>';
-
-  // Оригинальный макет остаётся фоном. Закрываем только динамические значения,
-  // не трогая заголовки, иконки, рамки, подписи и иллюстрации.
-  const masks = [
-    mask(190,126,440,67),       // дата
-    mask(72,307,160,119),       // номер топа в верхнем блоке
-    mask(165,470,535,116),      // общий заработок
-    mask(225,585,390,72),       // разница с целью
-    mask(51,654,671,57,25),     // индикатор прогресса
-    mask(48,718,675,67),        // сумма цели и процент
-    mask(485,808,237,65),       // Glovo
-    mask(485,877,237,65),       // Bolt
-    mask(485,946,237,65),       // Bolt TR
-    mask(485,1015,237,65),      // iPost
-    mask(485,1084,237,65),      // ЛЧ
-    mask(485,1153,237,65),      // Этажи
-    mask(485,1222,237,65),      // Челлендж
-    mask(145,1445,205,65),      // нижнее место — не закрываем подпись «Топ место»
-    mask(430,1445,300,65)       // чаевые — не закрываем подпись «Чаевые»
-  ];
 
   const barX=58, barY=666, barW=657, barH=34;
   const rowBaselines=[856,925,994,1063,1132,1201,1270];
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">'+
       '<defs><linearGradient id="g41progress" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#43ff25"/><stop offset="1" stop-color="#13d900"/></linearGradient></defs>'+
-      masks.join("")+
+
       txt(205,177,date,34,"#fff","start",800)+
       txt(151,397,"#"+rank,67,"#ffdc26","middle",900)+
       txt(430,565,fmt(total)+" грн",73,"#fff","middle",900)+
@@ -11877,9 +11855,8 @@ bot.action("g40_myach",async ctx=>{
   await ctx.reply("🏆 МОИ ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+(lines.join("\n")||"Пока нет полученных наград."));
 });
 bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
-bot.action("g40_myday",async ctx=>{
+async function g40SendMyDayCard(ctx) {
   try {
-    await ctx.answerCbQuery();
     const userId=String(ctx.from.id),dateKey=finalEarningsToday(),report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
     const goal=state.goals?.day?.[userId],target=goal?.dateKey===v3DateISO(dateKey)?Number(goal.target)||0:0;
     const entries=await finalEarningsBuildDay(dateKey),idx=entries.findIndex(x=>String(x.userId)===userId);
@@ -11887,8 +11864,13 @@ bot.action("g40_myday",async ctx=>{
     await ctx.replyWithPhoto({source:png},{caption:"💰 МОЙ ДЕНЬ"});
   } catch(error) {
     console.error("GLOBOVETS MY DAY CARD ERROR:",error);
-    try { await ctx.reply("Не удалось сформировать карточку дня. Проверь assets/card_my_day.webp и журнал запуска бота."); } catch {}
+    try { await ctx.reply("Не удалось сформировать карточку дня. Проверь assets/template_day.png и журнал запуска бота."); } catch {}
   }
+}
+bot.hears(/^мой день$/i, async ctx => g40SendMyDayCard(ctx));
+bot.action("g40_myday",async ctx=>{
+  await ctx.answerCbQuery();
+  await g40SendMyDayCard(ctx);
 });
 bot.action("g40_week",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","mine");});
 bot.action("g40_month",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","mine");});
