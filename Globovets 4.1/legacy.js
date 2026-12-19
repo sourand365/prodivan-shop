@@ -6966,7 +6966,6 @@ async function v3BuildMyDayCard(report, dateText, rankText, rankPosition, goalTa
   const total = Number(report.total) || 0;
   const percent = goal ? Math.round(total / goal * 100) : 0;
   const progress = goal ? Math.max(0, Math.min(100, percent)) : 0;
-  const overGoal = goal ? Math.max(0, total - goal) : 0;
   const fmt = value => (Number(value) || 0).toLocaleString("ru-RU");
   const rows = [
     ["Glovo", report.glovo, "#f4ca58", "🛵"],
