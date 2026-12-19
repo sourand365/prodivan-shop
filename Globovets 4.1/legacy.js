@@ -6959,7 +6959,7 @@ function v3EscapeSvg(value) {
 }
 
 function g40ApprovedDateLabel(period,key) {
-  if (period === "day") return String(key||"");
+  if (period === "day") { const d = new Date(String(key)+"T00:00:00Z"); const days = ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"]; const date = d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"}); return date+" ("+days[d.getUTCDay()]+")"; }
   if (period === "week") {
     const start = new Date(String(key)+"T00:00:00Z");
     const end = new Date(start); end.setUTCDate(end.getUTCDate()+6);
