@@ -7254,6 +7254,7 @@ async function finalEarningsShowDay(
           `👤 ${item.personal} | ` +
           `☕ ${item.tea}\n` +
           `🏢 Этажи — ${item.floors} грн\n` +
+          `🏆 Челлендж — ${Number(item.challenge) || 0} грн\n` +
           `💰 Итого: ${item.total} грн\n`;
         const goal = dailyGoalState.goals.day[String(item.userId)];
         if (goal?.dateKey === goalDateKey) {
@@ -7637,7 +7638,7 @@ async function finalEarningsPeriodEntries(
       )
       .filter(
         item =>
-          item.total > 0 ||
+          item.total !== 0 ||
           state.goals?.[period]?.[
             item.userId
           ]?.target > 0
@@ -11511,11 +11512,11 @@ async function g40ChallengeLedger(userId, name, amount, task, action) {
   await finalEarningsSave(state);
   return record;
 }
-async function g40ReverseChallengeLedger(task, action, byUserId) {
+async function g40ReverseChallengeLedger(task, action, byUserId, onlyUserId) {
   const state = await v3LoadEarningsState();
   let changed = false;
   for (const record of state.records || []) {
-    if (record.type === "challenge" && record.challengeId === String(task.id) && record.challengeAction === action && !record.canceledAt) {
+    if (record.type === "challenge" && record.challengeId === String(task.id) && record.challengeAction === action && (!onlyUserId || record.userId === String(onlyUserId)) && !record.canceledAt) {
       record.canceledAt = new Date().toISOString();
       record.canceledBy = String(byUserId || ADMIN_IDS[0]);
       changed = true;
@@ -12015,7 +12016,10 @@ bot.action(/^g40_skip:([A-Z0-9]+)$/i,async ctx=>{
     return ctx.answerCbQuery("После первого Зад+ выйти нельзя");
   }
   task.participants = (task.participants||[]).filter(x=>String(x.userId)!==uid);
-  if (person.paid) await g40ChallengeLedger(uid, person.name, 150, task, "refund");
+  if (person.paid) {
+    await g40ReverseChallengeLedger(task, "entry", ADMIN_IDS[0], uid);
+    await g40ChallengeLedger(uid, person.name, 150, task, "refund:" + Date.now());
+  }
   task.scores = task.scores||{};
   delete task.scores[uid];
   task.declined = task.declined||[];
