@@ -11458,6 +11458,23 @@ async function g40GetState() {
       }
     }
   }
+  // Однократное подключение финансового учёта к уже активному челленджу.
+  if (!data.challengeFinanceV1) {
+    for (const task of data.tasks) {
+      if (task.status !== "active") continue;
+      task.entryFee = 150;
+      for (const person of task.participants || []) {
+        const uid = String(person.userId);
+        if (!person.paid) {
+          await g40ChallengeLedger(uid, person.name || "Курьер", -150, task, "entry");
+          person.paid = true;
+          person.entryFee = 150;
+        }
+      }
+    }
+    data.challengeFinanceV1 = true;
+    await g40SaveState(data);
+  }
   return data;
 }
 async function g40SaveState(data) {
