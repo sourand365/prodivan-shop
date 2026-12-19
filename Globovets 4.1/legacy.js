@@ -11478,14 +11478,16 @@ async function g40GetState() {
   if (!data.challengeFinanceV1) {
     for (const task of data.tasks) {
       if (task.status !== "active") continue;
-      task.entryFee = 150;
+      const savedFee = Number(task.entryFee);
+      const legacyFee = Number.isSafeInteger(savedFee) && savedFee >= 0 ? savedFee : 150;
+      task.entryFee = legacyFee;
       for (const person of task.participants || []) {
         const uid = String(person.userId);
-        if (!person.paid) {
-          await g40ChallengeLedger(uid, person.name || "Курьер", -150, task, "entry");
-          person.paid = true;
-          person.entryFee = 150;
+        if (!person.paid && legacyFee > 0) {
+          await g40ChallengeLedger(uid, person.name || "Курьер", -legacyFee, task, "entry");
         }
+        person.paid = legacyFee > 0;
+        person.entryFee = legacyFee;
       }
     }
     data.challengeFinanceV1 = true;
