@@ -130,6 +130,17 @@ catch {
             if ($_.Name -in @(".env", "data")) { return }
             Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $root $_.Name) -Recurse -Force
         }
+        Write-Host "Reinstalling dependencies from the restored package-lock..."
+        Push-Location $root
+        try {
+            & npm.cmd install --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "WARNING: dependency rollback was not fully verified. Keep the backup and do not start the bot until dependencies are repaired." -ForegroundColor Yellow
+            }
+        }
+        finally {
+            Pop-Location
+        }
         Write-Host "Previous application files restored. Database and .env were not modified."
     }
     throw
