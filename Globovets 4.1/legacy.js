@@ -6975,45 +6975,81 @@ function g40ApprovedDateLabel(period,key) {
 async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) {
   const templates = __globovetsCardTemplates || {};
   const template = templates[period];
-  if (!template) return null;
+  if (!template || !__globovetsSharp) return null;
+
+  // Используем оригинальный файл без растягивания и без перерисовки фона.
+  // SVG содержит только локальные зоны очистки старых цифр и новые динамические значения.
   const sharp = __globovetsSharp;
-  const width = 768, height = 1536;
-  const total = Number(data.total)||0, goal = Math.max(0,Number(goalTarget)||0);
-  const percent = goal ? Math.round(total/goal*100) : 0;
-  const fmt = n => (Number(n)||0).toLocaleString("ru-RU");
+  const meta = await sharp(template).metadata();
+  const width = Number(meta.width) || 773;
+  const height = Number(meta.height) || 1536;
+  const sx = width / 773;
+  const sy = height / 1536;
+  const total = Number(data.total) || 0;
+  const goal = Math.max(0, Number(goalTarget) || 0);
+  const percent = goal ? Math.round(total / goal * 100) : 0;
+  const progress = goal ? Math.max(0, Math.min(100, percent)) : 0;
+  const fmt = n => (Number(n) || 0).toLocaleString("ru-RU");
   const esc = v3EscapeSvg;
-  const rank = rankPosition && rankPosition !== "—" ? String(rankPosition).replace(/^#/,'') : "—";
-  const surplus = goal && total>goal ? "+"+fmt(total-goal)+" грн" : (goal ? "До цели: "+fmt(goal-total)+" грн" : "Цель не задана");
-  const rows = [data.glovo,data.bolt,data.bolttr,data.ipost,data.personal,data.floors,data.challenge];
-  const ys = [865,935,1005,1075,1145,1215,1285];
-  const date = g40ApprovedDateLabel(period,key);
-  const title = period === "day" ? "Мой день" : period === "week" ? "Моя неделя" : "Мой месяц";
-  const overlay = '<svg xmlns="http://www.w3.org/2000/svg" width="768" height="1536" viewBox="0 0 768 1536">'+
-    '<defs><linearGradient id="mask" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#080704" stop-opacity=".97"/><stop offset="1" stop-color="#030303" stop-opacity=".99"/></linearGradient></defs>'+
-    '<rect x="180" y="126" width="490" height="66" rx="12" fill="url(#mask)"/>'+
-    '<rect x="58" y="315" width="180" height="125" rx="12" fill="url(#mask)"/>'+
-    '<rect x="130" y="470" width="520" height="102" rx="14" fill="url(#mask)"/>'+
-    '<rect x="205" y="580" width="410" height="70" rx="12" fill="url(#mask)"/>'+
-    '<rect x="52" y="657" width="665" height="55" rx="28" fill="#071004" stroke="#b88a22" stroke-width="2"/>'+
-    '<rect x="60" y="665" width="649" height="39" rx="20" fill="#1b260c"/>'+
-    '<rect x="60" y="665" width="'+(649*Math.max(0,Math.min(100,percent))/100)+'" height="39" rx="20" fill="#28ef12"/>'+
-    '<rect x="52" y="718" width="665" height="73" rx="10" fill="url(#mask)"/>'+
-    '<rect x="472" y="810" width="250" height="485" rx="10" fill="url(#mask)"/>'+
-    '<rect x="155" y="1425" width="205" height="70" rx="10" fill="url(#mask)"/>'+
-    '<rect x="450" y="1425" width="280" height="70" rx="10" fill="url(#mask)"/>'+
-    '<text x="200" y="173" fill="#fff" font-size="29" font-weight="800">'+esc(date)+'</text>'+
-    '<text x="145" y="397" fill="#ffdb27" font-size="68" font-weight="1000" text-anchor="middle">#'+esc(rank)+'</text>'+
-    '<text x="145" y="435" fill="#fff" font-size="24" font-style="italic" text-anchor="middle">Топ '+(period==='day'?'дня':period==='week'?'недели':'месяца')+'</text>'+
-    '<text x="400" y="550" fill="#fff" font-size="68" font-weight="1000" text-anchor="middle">'+esc(fmt(total))+' грн</text>'+
-    '<text x="410" y="633" fill="#20ef16" font-size="45" font-weight="1000" text-anchor="middle">'+esc(surplus)+'</text>'+
-    '<text x="60" y="770" fill="#fff" font-size="34" font-style="italic">Цель: '+(goal?esc(fmt(goal))+" грн":"не задана")+'</text>'+
-    '<text x="705" y="770" fill="#25ef19" font-size="42" font-weight="1000" text-anchor="end">'+(goal?esc(percent)+"%":"—")+'</text>'+
-    rows.map((value,i)=>'<text x="705" y="'+ys[i]+'" fill="'+(i===6?'#ffdf20':'#fff')+'" font-size="31" font-weight="900" text-anchor="end">'+esc(fmt(value))+' грн</text>').join('')+
-    '<text x="180" y="1465" fill="#ffdc26" font-size="54" font-weight="1000">#'+esc(rank)+'</text>'+
-    '<text x="590" y="1465" fill="#20ef16" font-size="42" font-weight="1000" text-anchor="middle">+'+esc(fmt(data.tea))+' грн</text>'+
+  const rank = rankPosition && rankPosition !== "—"
+    ? String(rankPosition).replace(/^#/, "")
+    : "—";
+  const date = g40ApprovedDateLabel(period, key);
+  const surplus = goal
+    ? (total >= goal ? "+" + fmt(total - goal) + " грн" : "До цели: " + fmt(goal - total) + " грн")
+    : "Цель не задана";
+  const rows = [
+    data.glovo, data.bolt, data.bolttr, data.ipost,
+    data.personal, data.floors, data.challenge
+  ];
+  const rowY = [865, 935, 1002, 1068, 1135, 1202, 1270];
+
+  const rect = (x,y,w,h,rx=5) =>
+    '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+rx+'" fill="#080604" fill-opacity=".94"/>';
+  const valueText = (x,y,value,size=34,color="#fff",anchor="end") =>
+    '<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" fill="'+color+'" font-family="Arial,sans-serif" font-size="'+size+'" font-style="italic" font-weight="800">'+esc(value)+'</text>';
+
+  const masks = [
+    rect(190, 126, 410, 68, 4),       // дата
+    rect(65, 305, 175, 115, 4),       // номер места в верхнем блоке
+    rect(165, 475, 515, 105, 4),      // общий заработок
+    rect(205, 580, 370, 68, 4),       // превышение / остаток до цели
+    rect(52, 657, 670, 55, 25),       // прогресс-бар
+    rect(48, 715, 675, 76, 4),        // подпись цели и проценты
+    ...rowY.map(y => rect(470, y-43, 250, 54, 3)),
+    rect(145, 1402, 205, 105, 4),     // нижнее место в топе
+    rect(440, 1402, 285, 108, 4)      // чаевые
+  ];
+
+  const barX = 59, barY = 665, barW = 654, barH = 39;
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 773 1536">'+
+      '<defs><linearGradient id="g40bar" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#39ff24"/><stop offset="1" stop-color="#12d900"/></linearGradient></defs>'+
+      masks.join("")+
+      // Дата и место в топе
+      '<text x="205" y="177" fill="#fff" font-family="Arial,sans-serif" font-size="35" font-style="italic" font-weight="800">'+esc(date)+'</text>'+
+      '<text x="145" y="397" text-anchor="middle" fill="#ffdb27" font-family="Arial,sans-serif" font-size="67" font-style="italic" font-weight="900">#'+esc(rank)+'</text>'+
+      // Сумма за период и превышение цели
+      '<text x="420" y="562" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="75" font-style="italic" font-weight="900">'+esc(fmt(total))+' грн</text>'+
+      '<text x="390" y="635" text-anchor="middle" fill="#20ef16" font-family="Arial,sans-serif" font-size="'+(surplus.length>17?30:43)+'" font-style="italic" font-weight="900">'+esc(surplus)+'</text>'+
+      // Заполняем только саму шкалу, оставляя оригинальную рамку и оформление
+      '<rect x="'+barX+'" y="'+barY+'" width="'+barW+'" height="'+barH+'" rx="20" fill="#071006"/>'+
+      '<rect x="'+barX+'" y="'+barY+'" width="'+(barW*progress/100)+'" height="'+barH+'" rx="20" fill="url(#g40bar)"/>'+
+      '<text x="57" y="761" fill="#fff" font-family="Arial,sans-serif" font-size="35" font-style="italic" font-weight="800">Цель: '+(goal?esc(fmt(goal))+" грн":"не задана")+'</text>'+
+      '<text x="712" y="761" text-anchor="end" fill="#25ef19" font-family="Arial,sans-serif" font-size="48" font-style="italic" font-weight="900">'+(goal?esc(percent)+"%":"—")+'</text>'+
+      // Семь строк строго в порядке утверждённого макета
+      rows.map((value,i)=>valueText(707,rowY[i],fmt(value)+" грн",34,i===6?"#ffdf20":"#fff")).join("")+
+      // Нижние блоки: Топ место слева, Чаевые справа
+      '<text x="177" y="1480" fill="#ffdc26" font-family="Arial,sans-serif" font-size="55" font-style="italic" font-weight="900">#'+esc(rank)+'</text>'+
+      '<text x="585" y="1480" text-anchor="middle" fill="#20ef16" font-family="Arial,sans-serif" font-size="43" font-style="italic" font-weight="900">+'+esc(fmt(data.tea))+' грн</text>'+
     '</svg>';
-  return sharp(template).resize(width,height,{fit:"fill"}).composite([{input:Buffer.from(overlay)}]).png().toBuffer();
+
+  return sharp(template)
+    .composite([{ input: Buffer.from(svg) }])
+    .png()
+    .toBuffer();
 }
+
 async function v3BuildMyDayCard(report, dateText, rankText, rankPosition, goalTarget) {
   const sharp = __globovetsSharp;
   const safe = v3EscapeSvg;
