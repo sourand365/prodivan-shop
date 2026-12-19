@@ -183,11 +183,20 @@ async function start() {
     setTimeout(() => process.exit(0), 1200);
   };
   new Function("bot", "db", "__globovetsZlib", "__globovetsSharp", "__globovetsCardTemplates", "__globovetsBackupNow", "__globovetsListBackups", "__globovetsRestoreBackup", legacySource)(
-    bot, db, require("node:zlib"), require("sharp"), {
-      day: fs.existsSync(path.join(__dirname, "assets", "card_my_day.webp")) ? fs.readFileSync(path.join(__dirname, "assets", "card_my_day.webp")) : null,
-      week: fs.existsSync(path.join(__dirname, "assets", "card_my_week.webp")) ? fs.readFileSync(path.join(__dirname, "assets", "card_my_week.webp")) : null,
-      month: fs.existsSync(path.join(__dirname, "assets", "card_my_month.webp")) ? fs.readFileSync(path.join(__dirname, "assets", "card_my_month.webp")) : null
-    },
+    bot, db, require("node:zlib"), require("sharp"), (() => {
+      const readTemplate = file => {
+        const fullPath = path.join(__dirname, "assets", file);
+        if (!fs.existsSync(fullPath)) throw new Error("Не найден шаблон карточки: " + fullPath);
+        const buffer = fs.readFileSync(fullPath);
+        if (buffer.length < 10000) throw new Error("Файл шаблона повреждён или слишком мал: " + file);
+        return buffer;
+      };
+      return {
+        day: readTemplate("card_my_day.webp"),
+        week: readTemplate("card_my_week.webp"),
+        month: readTemplate("card_my_month.webp")
+      };
+    })(),
     makeBackup,
     () => fs.readdirSync(BACKUP_DIR).filter(n => /^globovets-.*\.sqlite$/.test(n)).map(n => ({name:n,time:fs.statSync(path.join(BACKUP_DIR,n)).mtimeMs})).sort((a,b)=>b.time-a.time),
     restoreBackup
