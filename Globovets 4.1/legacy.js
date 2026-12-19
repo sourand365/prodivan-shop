@@ -8370,6 +8370,7 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
         personal: 0,
         tea: 0,
         floors: 0,
+        challenge: 0,
         quests: 0,
         total: 0,
         name:
@@ -8382,9 +8383,10 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
       `🔴 iPOST — ${mine.ipost} грн\n` +
       `🚨 Bolt TR — ${mine.bolttr} грн\n` +
       `👤 Личные доставки — ${mine.personal} грн\n` +
-      `☕ Чаевые — ${mine.tea} грн\n` +
       `🏢 Этажи — ${mine.floors} грн\n` +
-      `🎯 Квесты — ${mine.quests} грн\n\n` +
+      `🎯 Челлендж — ${Number(mine.challenge)||0} грн\n` +
+      `🎯 Квесты — ${mine.quests} грн\n` +
+      `☕ Чаевые — ${mine.tea} грн\n\n` +
       `💰 ИТОГО — ${mine.total} грн`;
           const average = await v3AverageForPeriod(userId, period, key);
           text += `\n📊 Среднее за рабочий день — ${average.average} грн (${average.days} дн.)`;
@@ -8421,7 +8423,7 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
     { text: "Следующая ➡️", callback_data: `final_period_next:${period}:${key}:${mode}` }
   ]] };
   if (mode === "mine") {
-    const mine = data.find(x => String(x.userId) === userId) || {glovo:0,bolt:0,bolttr:0,ipost:0,personal:0,floors:0,tea:0,quests:0,total:0};
+    const mine = data.find(x => String(x.userId) === userId) || {glovo:0,bolt:0,bolttr:0,ipost:0,personal:0,floors:0,challenge:0,tea:0,quests:0,total:0};
     const average = await v3AverageForPeriod(userId,period,key);
     const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["Чаевые",mine.tea+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]];
     const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
