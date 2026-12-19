@@ -6999,16 +6999,16 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
     '<rect x="60" y="665" width="'+(649*Math.max(0,Math.min(100,percent))/100)+'" height="39" rx="20" fill="#28ef12"/>'+
     '<rect x="52" y="718" width="665" height="73" rx="10" fill="url(#mask)"/>'+
     '<rect x="472" y="810" width="250" height="485" rx="10" fill="url(#mask)"/>'+
-    '<rect x="155" y="1380" width="205" height="115" rx="10" fill="url(#mask)"/>'+
-    '<rect x="450" y="1380" width="280" height="115" rx="10" fill="url(#mask)"/>'+
+    '<rect x="155" y="1425" width="205" height="70" rx="10" fill="url(#mask)"/>'+
+    '<rect x="450" y="1425" width="280" height="70" rx="10" fill="url(#mask)"/>'+
     '<text x="200" y="173" fill="#fff" font-size="29" font-weight="800">'+esc(date)+'</text>'+
-    '<text x="145" y="397" fill="#ffdb27" font-size="68" font-weight="1000" text-anchor="middle">#'+esc(rank)+'</text>'+
+    '<text x="145" y="397" fill="#ffdb27" font-size="68" font-weight="1000" text-anchor="middle">#'+esc(rank)+'</text>'+\n    '<text x="145" y="435" fill="#fff" font-size="24" font-style="italic" text-anchor="middle">Топ '+(period==='day'?'дня':period==='week'?'недели':'месяца')+'</text>'+
     '<text x="400" y="550" fill="#fff" font-size="68" font-weight="1000" text-anchor="middle">'+esc(fmt(total))+' грн</text>'+
     '<text x="410" y="633" fill="#20ef16" font-size="45" font-weight="1000" text-anchor="middle">'+esc(surplus)+'</text>'+
     '<text x="60" y="770" fill="#fff" font-size="34" font-style="italic">Цель: '+(goal?esc(fmt(goal))+" грн":"не задана")+'</text>'+
     '<text x="705" y="770" fill="#25ef19" font-size="42" font-weight="1000" text-anchor="end">'+(goal?esc(percent)+"%":"—")+'</text>'+
     rows.map((value,i)=>'<text x="705" y="'+ys[i]+'" fill="'+(i===6?'#ffdf20':'#fff')+'" font-size="31" font-weight="900" text-anchor="end">'+esc(fmt(value))+' грн</text>').join('')+
-    '<text x="205" y="1465" fill="#ffdc26" font-size="54" font-weight="1000">#'+esc(rank)+'</text>'+
+    '<text x="180" y="1465" fill="#ffdc26" font-size="54" font-weight="1000">#'+esc(rank)+'</text>'+
     '<text x="590" y="1465" fill="#20ef16" font-size="42" font-weight="1000" text-anchor="middle">+'+esc(fmt(data.tea))+' грн</text>'+
     '</svg>';
   return sharp(template).resize(width,height,{fit:"fill"}).composite([{input:Buffer.from(overlay)}]).png().toBuffer();
