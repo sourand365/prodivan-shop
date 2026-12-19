@@ -8115,7 +8115,7 @@ async function finalEarningsShowPeriod(
         ["Этажи",mine.floors+" грн"],["Чаевые",mine.tea+" грн"],["Квесты",mine.quests+" грн"],["Челлендж",(Number(mine.challenge)||0)+" грн"],
         ["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]
       ];
-      const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.0");
+      const card = await g40MakeCard(title,data.currentKey,rows,"СТАТИСТИКА СОХРАНЕНА • GLOBOVETS 4.1");
       await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:{inline_keyboard:[[{text:"⬅️ Предыдущая",callback_data:`final_period_prev:${period}:${data.currentKey}:mine`},{text:"Следующая ➡️",callback_data:`final_period_next:${period}:${data.currentKey}:mine`}]]}});
       return;
     }
@@ -8424,7 +8424,7 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
     const mine = data.find(x => String(x.userId) === userId) || {glovo:0,bolt:0,bolttr:0,ipost:0,personal:0,floors:0,tea:0,quests:0,total:0};
     const average = await v3AverageForPeriod(userId,period,key);
     const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["Чаевые",mine.tea+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]];
-    const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.0");
+    const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
     await ctx.replyWithPhoto({source:card},{caption:text,reply_markup:periodKeyboard});
     return;
   }
@@ -11343,7 +11343,7 @@ bot.action(/^v3_admin_(menu|stats|goals|users|history|reminders|settings|achieve
 
 
 // ============================================================
-// GLOBOVETS 4.0 — HYBRID PHOTO CARDS, PROFILE, MENU AND TASKS
+// GLOBOVETS 4.1 — HYBRID PHOTO CARDS, PROFILE, MENU AND TASKS
 // ============================================================
 async function g40MakeCard(title, subtitle, rows, footer) {
   const sharp = __globovetsSharp;
@@ -11362,7 +11362,7 @@ async function g40MakeCard(title, subtitle, rows, footer) {
     '<text x="70" y="105" fill="#ffdf54" font-size="64" font-weight="1000">'+esc(title)+'</text>' +
     '<text x="74" y="205" fill="#ffffff" font-size="34" font-weight="700">'+esc(subtitle)+'</text>' +
     rowSvg +
-    '<text x="75" y="'+(height-65)+'" fill="#39e86a" font-size="28" font-weight="800">'+esc(footer || "GLOBOVETS 4.0 • МОТОКУРЬЕР")+'</text></svg>';
+    '<text x="75" y="'+(height-65)+'" fill="#39e86a" font-size="28" font-weight="800">'+esc(footer || "GLOBOVETS 4.1 • МОТОКУРЬЕР")+'</text></svg>';
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
@@ -11843,9 +11843,9 @@ bot.hears(/^меню$/i,async ctx=>{
   const state=await g40GetState(),chatId=String(ctx.chat.id),oldId=state.menuMessages?.[chatId];
   if(!state.menuMessages)state.menuMessages={};
   if(oldId){
-    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.0.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
+    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.1.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
   }
-  const sent=await ctx.reply("🏍 GLOBOVETS 4.0.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
+  const sent=await ctx.reply("🏍 GLOBOVETS 4.1.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
   state.menuMessages[chatId]=sent.message_id;
   await g40SaveState(state);
 });
@@ -11942,7 +11942,7 @@ bot.hears(/^зад-$/i,async ctx=>{
   await g40NotifyChallengeScore(ctx,task,uid,"minus");
 });
 bot.action("g40_challenge_archive",async ctx=>{await ctx.answerCbQuery();await g40ShowChallengeArchive(ctx);});
-bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.0.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
+bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.1.1\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
 bot.action("g40_tasks",async ctx=>{await ctx.answerCbQuery();await g40ShowTasks(ctx);});
 bot.action("g40_task_create",async ctx=>{
   await ctx.answerCbQuery();
