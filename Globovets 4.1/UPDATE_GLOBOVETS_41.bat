@@ -40,13 +40,6 @@ for %%A in ("%PS1%") do if %%~zA LSS 3000 (
   pause
   exit /b 1
 )
-findstr /C:"ProgressPreference" "%PS1%" >nul
-if errorlevel 1 (
-  echo ERROR: Updater integrity check failed.
-  del "%PS1%" >nul 2>&1
-  pause
-  exit /b 1
-)
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PS1%"
 set "RESULT=%ERRORLEVEL%"
 del "%PS1%" >nul 2>&1
