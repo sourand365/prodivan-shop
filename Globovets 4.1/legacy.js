@@ -11525,8 +11525,8 @@ function g40ChallengeBank(task) {
   return (task.participants||[]).reduce((sum,person)=>sum+(Number(person.entryFee ?? task.entryFee ?? 150)||0),0);
 }
 function g40ChallengePrize(task) {
-  const match = String(task.reward || "").match(/(\d+(?:[.,]\d+)?)\s*(?:грн|грив(?:ня|ні|ень)?)/i);
-  if (match) return Math.round(Number(match[1].replace(",", ".")));
+  const match = String(task.reward || "").match(/(\d[\d\s]*(?:[.,]\d+)?)\s*(?:грн|грив(?:ня|ні|ень|ен)?)/i);
+  if (match) return Math.round(Number(match[1].replace(/\s+/g, "").replace(",", ".")));
   return g40ChallengeBank(task);
 }
 async function g40ChallengeLedger(userId, name, amount, task, action) {
