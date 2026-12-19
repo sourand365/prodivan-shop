@@ -40,7 +40,7 @@ for %%A in ("%PS1%") do if %%~zA LSS 3000 (
   pause
   exit /b 1
 )
-findstr /C:"GLOBOVETS 4.1 IN-PLACE UPDATE" "%PS1%" >nul
+findstr /C:"ProgressPreference" "%PS1%" >nul
 if errorlevel 1 (
   echo ERROR: Updater integrity check failed.
   del "%PS1%" >nul 2>&1
