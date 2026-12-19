@@ -148,8 +148,7 @@ catch {
             Pop-Location
         }
         Write-Host "Previous application files restored. Database and .env were not modified."
-    }
-    elseif (-not $backupReady -and (Test-Path -LiteralPath $backup)) {
+    } elseif (-not $backupReady -and (Test-Path -LiteralPath $backup)) {
         Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
     }
     throw
