@@ -27,7 +27,7 @@ if errorlevel 1 (
 )
 set "PS1=%TEMP%\GLOBOVETS_41_%RANDOM%_%RANDOM%.ps1"
 echo Downloading updater from GitHub...
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $u='https://raw.githubusercontent.com/sourand365/prodivan-shop/main/UPDATE_GLOBOVETS_41.ps1'; Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile '%PS1%'"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $u='https://raw.githubusercontent.com/sourand365/prodivan-shop/main/Globovets%%204.1/UPDATE_GLOBOVETS_41.ps1'; Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile '%PS1%'"
 if errorlevel 1 (
   echo ERROR: Could not download updater. Check the GitHub path and internet connection.
   del "%PS1%" >nul 2>&1
