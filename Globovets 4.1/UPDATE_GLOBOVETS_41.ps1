@@ -87,11 +87,11 @@ try {
     $backupReady = $true
 
     Write-Host "Applying 4.1 files. Keeping .env and data unchanged..."
+    $changed = $true
     Get-ChildItem -LiteralPath $source -Force | ForEach-Object {
         if ($_.Name -in @(".env", "data", "node_modules", "backups", ".git")) { return }
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $root $_.Name) -Recurse -Force
     }
-    $changed = $true
 
     if (-not (Test-Path -LiteralPath $envPath)) { throw ".env disappeared during update." }
     if (-not (Test-Path -LiteralPath $dbPath)) { throw "SQLite database disappeared during update." }
