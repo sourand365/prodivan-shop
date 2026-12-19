@@ -7715,20 +7715,19 @@ async function finalEarningsSetGoal(
       period
     );
 
+  const previousGoal = state.goals[period][userId];
+  if (previousGoal?.periodKey && previousGoal.periodKey !== periodKey && Number(previousGoal.target) > 0) {
+    state.goalHistory[period][previousGoal.periodKey] = state.goalHistory[period][previousGoal.periodKey] || {};
+    const history = state.goalHistory[period][previousGoal.periodKey];
+    history.goals = history.goals || {};
+    history.goals[userId] = {target:Number(previousGoal.target),setAt:previousGoal.setAt||null};
+  }
+
   state.goals[period][userId] = {
-
-    periodKey:
-
-      periodKey,
-
-    target:
-
-      finalEarningsRound(
-        amount
-      ),
-
-    notified:
-      false
+    periodKey,
+    target:finalEarningsRound(amount),
+    setAt:new Date().toISOString(),
+    notified:false
   };
 
   if (
@@ -8346,7 +8345,8 @@ function finalEarningsShiftPeriodKey(period, currentKey, delta) {
 }
 
 async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
-  const data = await finalEarningsPeriodEntriesForKey(period, key, await finalEarningsLoad());
+  const state = await finalEarningsLoad();
+  const data = await finalEarningsPeriodEntriesForKey(period, key, state);
   const userId = String(ctx.from.id);
   const title = period === "week"
     ? (mode === "mine" ? "💰 МОЯ НЕДЕЛЯ" : "🏆 ТОП НЕДЕЛЯ")
@@ -8424,7 +8424,17 @@ async function finalEarningsShowPeriodKey(ctx, period, key, mode) {
   if (mode === "mine") {
     const mine = data.find(x => String(x.userId) === userId) || {glovo:0,bolt:0,bolttr:0,ipost:0,personal:0,floors:0,challenge:0,tea:0,quests:0,total:0};
     const average = await v3AverageForPeriod(userId,period,key);
-    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["Чаевые",mine.tea+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Среднее за рабочий день",average.average+" грн"]];
+    const savedGoal = state.goals?.[period]?.[userId];
+    const archivedGoal = state.goalHistory?.[period]?.[key]?.goals?.[userId];
+    const target = savedGoal?.periodKey===key ? Number(savedGoal.target)||0 : Number(archivedGoal?.target)||0;
+    const goalPercent = target>0 ? Math.round(mine.total/target*100) : 0;
+    if (target>0) {
+      text += `\n🎯 Цель ${period==="week"?"недели":"месяца"} — ${target} грн\n📊 Выполнено — ${goalPercent}%`;
+      text += goalPercent>=100 ? "\n🏆 ЦЕЛЬ ВЫПОЛНЕНА!" : `\n💵 Осталось — ${finalEarningsRound(target-mine.total)} грн`;
+    } else {
+      text += `\n🎯 Цель ${period==="week"?"недели":"месяца"} не установлена`;
+    }
+    const rows = [["Glovo",mine.glovo+" грн"],["Bolt",mine.bolt+" грн"],["Bolt TR",mine.bolttr+" грн"],["iPOST",mine.ipost+" грн"],["Личные доставки",mine.personal+" грн"],["Этажи",mine.floors+" грн"],["Челлендж", (Number(mine.challenge)||0)+" грн"],["Квесты",mine.quests+" грн"],["Чаевые",mine.tea+" грн"],["ИТОГО",mine.total+" грн","#39e86a"],["Цель",target>0?target+" грн":"—"],["Выполнение цели",target>0?goalPercent+"%":"—"],["Среднее за рабочий день",average.average+" грн"]];
     const card = await g40MakeCard(title,key,rows,"ИСТОРИЧЕСКАЯ СТАТИСТИКА • GLOBOVETS 4.1");
     if (ctx.callbackQuery?.message?.photo?.length) {
       try {
