@@ -6992,7 +6992,7 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
   const esc = v3EscapeSvg;
   const rank = rankPosition && rankPosition !== "—" ? String(rankPosition).replace(/^#/, "") : "—";
   const date = g40ApprovedDateLabel(period, key);
-  const delta = goal ? (total >= goal ? "+" + fmt(total-goal) + " грн" : "−" + fmt(goal-total) + " грн") : "Цель не задана";
+  const delta = goal ? (total >= goal ? "+" + fmt(total-goal) + " грн" : "−" + fmt(goal-total) + " грн") : "";
   const values = [
     data.glovo, data.bolt, data.bolttr, data.ipost,
     data.personal, data.floors, data.challenge
@@ -7015,8 +7015,8 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
       txt(420,642,delta,40,"#25ed19","middle",900)+
       '<rect x="'+X(barX)+'" y="'+Y(barY)+'" width="'+X(barW)+'" height="'+Y(barH)+'" rx="'+X(18)+'" fill="#151515"/>'+
       '<rect x="'+X(barX)+'" y="'+Y(barY)+'" width="'+X(barW*progress/100)+'" height="'+Y(barH)+'" rx="'+X(18)+'" fill="url(#g41progress)"/>'+
-      txt(220,765,goal?fmt(goal)+" грн":"Не задана",34,"#fff","start",800)+
-      txt(710,765,goal?percent+"%":"—",46,"#22ef18","end",900)+
+      txt(220,765,goal?fmt(goal)+" грн":"",34,"#fff","start",800)+
+      txt(710,765,goal?percent+"%":"",46,"#22ef18","end",900)+
       values.map((v,i)=>txt(708,rowBaselines[i],fmt(v)+" грн",33,i===6?(Number(v)<0?"#ff3030":"#ffdc26"):"#fff","end",800)).join("")+
       txt(245,1450,"#"+rank,52,"#ffdc26","start",900)+
       txt(585,1450,(Number(data.tea)<0?"−":"+")+fmt(Math.abs(Number(data.tea)||0))+" грн",42,"#22ef18","middle",900)+
@@ -10097,6 +10097,40 @@ async function v3Calendar(ctx, monthInput) {
     details.push(String(day).padStart(2,"0")+": Glovo "+(report.glovo||0)+" | Bolt "+(report.bolt||0)+" | iPOST "+(report.ipost||0)+" | Bolt TR "+(report.bolttr||0)+" | Личные "+(report.personal||0)+" | Этажи "+(report.floors||0)+" | Чай "+(report.tea||0)+" | Итого "+amount+" грн");
   }
   const average=workdays?total/workdays:0;
+  const winterMonthKey=year+"-"+String(month).padStart(2,"0");
+  const winterTemplate=__globovetsCardTemplates?.calendar?.[winterMonthKey];
+  if(winterTemplate && __globovetsSharp){
+    const sharp=__globovetsSharp,meta=await sharp(winterTemplate).metadata(),w=Number(meta.width)||512,h=Number(meta.height)||512;
+    const sx=w/512,sy=h/512,fmt=n=>Number(n||0).toLocaleString("ru-RU");
+    const top3=new Set(daily.map((amount,index)=>({amount,index})).filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount||a.index-b.index).slice(0,3).map(x=>x.index));
+    const offset=(new Date(Date.UTC(year,month-1,1)).getUTCDay()+6)%7,cells=[];
+    const colors={above:"#15803d",near:"#a87912",below:"#783b2c",top:"#7026a8"};
+    for(let day=1;day<=daysInMonth;day++){
+      const amount=daily[day-1],slot=offset+day-1;
+      const col=slot%7,row=Math.floor(slot/7),x=(25+col*67)*sx,y=(135+row*53)*sy;
+      if(amount<=0)continue;
+      const isTop=top3.has(day-1),color=isTop?colors.top:(amount>average+350?colors.above:(amount<average-350?colors.below:colors.near));
+      const label=fmt(amount);
+      cells.push('<rect x="'+(x+3*sx)+'" y="'+(y+31*sy)+'" width="'+(56*sx)+'" height="'+(15*sy)+'" rx="'+(4*sx)+'" fill="'+color+'" fill-opacity=".82"/>');
+      cells.push('<text x="'+(x+(isTop?25:31)*sx)+'" y="'+(y+43*sy)+'" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="'+((isTop?10:11)*sx)+'" font-weight="900">'+label+'</text>');
+      if(isTop)cells.push('<text x="'+(x+50*sx)+'" y="'+(y+43*sy)+'" text-anchor="middle" fill="#ffd84a" font-family="Arial,sans-serif" font-size="'+(13*sx)+'" font-weight="900">♛</text>');
+    }
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'">'+cells.join("")+
+      '<g fill="#ffd84a" font-family="Arial,sans-serif" font-weight="900">'+
+      '<text x="'+(190*sx)+'" y="'+(467*sy)+'" font-size="'+(17*sx)+'">'+fmt(total)+'</text>'+
+      '<text x="'+(193*sx)+'" y="'+(488*sy)+'" font-size="'+(12*sx)+'">'+workdays+'</text>'+
+      '<text x="'+(385*sx)+'" y="'+(488*sy)+'" font-size="'+(12*sx)+'">'+fmt(Math.round(average))+'</text>'+
+      '</g></svg>';
+    const png=await sharp(winterTemplate).composite([{input:Buffer.from(svg)}]).png().toBuffer();
+    const caption="🗓 Календарь заработка "+String(month).padStart(2,"0")+"."+year+"\n💰 Итого: "+total+" грн | 📅 Рабочих дней: "+workdays+" | 📊 Среднее: "+Math.round(average)+" грн";
+    const previous=new Date(Date.UTC(year,month-2,1)),next=new Date(Date.UTC(year,month,1));
+    const key=d=>d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");
+    await ctx.replyWithPhoto({source:png},{caption,reply_markup:{inline_keyboard:[[
+      {text:"⬅️ "+key(previous),callback_data:"g40_cal:"+key(previous)},
+      {text:key(next)+" ➡️",callback_data:"g40_cal:"+key(next)}
+    ]]}});
+    return;
+  }
   const width=840,height=960,pixels=Buffer.alloc(width*height*4);
   const C={bg:[5,6,6,255],empty:[29,29,27,255],above:[20,125,65,255],near:[180,135,20,255],below:[105,48,35,255],panel:[24,20,12,255],accent:[250,204,21,255],white:[248,250,252,255],muted:[170,160,135,255],line:[100,78,35,255]};
   function rect(x,y,w,h,c){for(let yy=Math.max(0,y);yy<Math.min(height,y+h);yy++)for(let xx=Math.max(0,x);xx<Math.min(width,x+w);xx++){const p=(yy*width+xx)*4;pixels[p]=c[0];pixels[p+1]=c[1];pixels[p+2]=c[2];pixels[p+3]=c[3];}}
@@ -11855,23 +11889,36 @@ bot.action("g40_myach",async ctx=>{
   await ctx.reply("🏆 МОИ ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+(lines.join("\n")||"Пока нет полученных наград."));
 });
 bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
-async function g40SendMyDayCard(ctx) {
+async function g40SendMyDayCard(ctx, requestedDate) {
   try {
-    const userId=String(ctx.from.id),dateKey=finalEarningsToday(),report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
-    const goal=state.goals?.day?.[userId],target=goal?.dateKey===v3DateISO(dateKey)?Number(goal.target)||0:0;
+    const userId=String(ctx.from.id);
+    const parsed=finalEarningsParseDate(requestedDate || finalEarningsToday());
+    const dateKey=parsed ? finalEarningsISODate(parsed) : v3DateISO(finalEarningsToday());
+    const report=await finalEarningsReport(userId,dateKey),state=await v3LoadEarningsState();
+    const currentGoal=state.goals?.day?.[userId],historicalGoal=state.goalHistory?.day?.[userId]?.[dateKey];
+    const target=Number(historicalGoal?.target || (currentGoal?.dateKey===dateKey?currentGoal.target:0)) || 0;
     const entries=await finalEarningsBuildDay(dateKey),idx=entries.findIndex(x=>String(x.userId)===userId);
     const png=await v3BuildMyDayCard(report,dateKey,idx<0?"—":idx+1,idx<0?"—":idx+1,target);
-    await ctx.replyWithPhoto({source:png},{caption:"💰 МОЙ ДЕНЬ"});
+    const d=new Date(dateKey+"T00:00:00Z"),prev=new Date(d),next=new Date(d);
+    prev.setUTCDate(prev.getUTCDate()-1);next.setUTCDate(next.getUTCDate()+1);
+    const iso=x=>finalEarningsISODate(x);
+    const keyboard={inline_keyboard:[[
+      {text:"◀ Предыдущий",callback_data:"g40_myday:"+iso(prev)},
+      {text:"Следующий ▶",callback_data:"g40_myday:"+iso(next)}
+    ]]};
+    const caption="💰 МОЙ ДЕНЬ — "+g40ApprovedDateLabel("day",dateKey);
+    if(ctx.callbackQuery && typeof ctx.editMessageMedia==="function"){
+      try { await ctx.editMessageMedia({type:"photo",media:{source:png},caption},{reply_markup:keyboard}); return; } catch {}
+    }
+    await ctx.replyWithPhoto({source:png},{caption,reply_markup:keyboard});
   } catch(error) {
     console.error("GLOBOVETS MY DAY CARD ERROR:",error);
     try { await ctx.reply("Не удалось сформировать карточку дня. Проверь assets/template_day.png и журнал запуска бота."); } catch {}
   }
 }
 bot.hears(/^мой день$/i, async ctx => g40SendMyDayCard(ctx));
-bot.action("g40_myday",async ctx=>{
-  await ctx.answerCbQuery();
-  await g40SendMyDayCard(ctx);
-});
+bot.action("g40_myday",async ctx=>{await ctx.answerCbQuery();await g40SendMyDayCard(ctx);});
+bot.action(/^g40_myday:(\d{4}-\d{2}-\d{2})$/,async ctx=>{await ctx.answerCbQuery();await g40SendMyDayCard(ctx,ctx.match[1]);});
 bot.action("g40_week",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"week","mine");});
 bot.action("g40_month",async ctx=>{await ctx.answerCbQuery();await finalEarningsShowPeriod(ctx,"month","mine");});
 bot.action("g40_calendar",async ctx=>{await ctx.answerCbQuery();await v3Calendar(ctx,null);});
