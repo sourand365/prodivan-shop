@@ -47,7 +47,9 @@ try {
     foreach ($item in $files) {
         $target = Join-Path $temp ($item.Path -replace "/", "_")
         Invoke-WebRequest -UseBasicParsing -Uri $item.Url -OutFile $target
-        if (!(Test-Path $target) -or (Get-Item $target).Length -lt 1000) {
+        $minimumSize = 1000
+        if ($item.Path -eq "package.json") { $minimumSize = 100 }
+        if (!(Test-Path $target) -or (Get-Item $target).Length -lt $minimumSize) {
             throw ("Downloaded file is missing or too small: " + $item.Path)
         }
         if ($item.Path -like "*.png") {
