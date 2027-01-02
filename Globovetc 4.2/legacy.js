@@ -1700,7 +1700,8 @@ const TIP_STICKER_RANGES = [
 const TIP_STICKERS_OVER_100 = [
   "CAACAgIAAxkBAAIsG2rnynHijSH87xLVcX5hfOb3weguAAKjAAPww8AOxkl6S_6sZLA9BA",
   "CAACAgIAAxkBAAIsK2rnzBsF9afJESW3ILiatU88Wz3-AAIjbQACRjiISl_-j6h0uIzrPQQ",
-  "CAACAgIAAxkBAAItFWr_cuUY8EtHf3Zlqu5ximo-VWoKAAKFsQACY8s5Sv5cXSQRrdpoPQQ"
+  "CAACAgIAAxkBAAItFWr_cuUY8EtHf3Zlqu5ximo-VWoKAAKFsQACY8s5Sv5cXSQRrdpoPQQ",
+  "CAACAgIAAxkBAAIvu2s4vpqWLdFK1offfXEXrFpcLFERAAK4sgACIRKwSR8tKDJs_rq8PQQ"
 ];
 function tipMemeGetReaction(amount) {
   if (!Number.isInteger(amount) || amount <= 0) return null;
@@ -3443,11 +3444,32 @@ function supportKeyboard() {
           text: "💰 Поддержать автора",
           url: SUPPORT_JAR_URL
         }
+      ],
+      [
+        {
+          text: "₮ Хочешь криптой?",
+          callback_data: "support_crypto"
+        }
       ]
     ]
   };
 }
 
+
+bot.action("support_crypto", async ctx => {
+  try {
+    await ctx.answerCbQuery();
+    await ctx.reply(
+      "₮ Поддержать криптовалютой\n\n" +
+      "Сеть: TRON (TRC20)\n" +
+      "USDT-адрес:\n<code>TTgJPbKA3KTu4G4KpVWhg8MCvKNQ3YCvQq</code>\n\n" +
+      "Перед отправкой обязательно проверь сеть TRC20.",
+      { parse_mode: "HTML" }
+    );
+  } catch (error) {
+    console.error("CRYPTO SUPPORT ERROR:", error);
+  }
+});
 
 // ------------------------------------------------------------
 // ОТПРАВКА ПОДДЕРЖКИ
