@@ -1,0 +1,36 @@
+name: Globovets 4.2 checks
+
+on:
+  push:
+    paths:
+      - "Globovetc 4.2/**"
+      - ".github/workflows/globovets-42-check.yml"
+  pull_request:
+    paths:
+      - "Globovetc 4.2/**"
+      - ".github/workflows/globovets-42-check.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: npm run check --prefix "Globovetc 4.2"
+      - name: Validate package metadata
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('Globovetc 4.2/package.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('Globovetc 4.2/package-lock.json','utf8'))"
+      - name: Verify all card and winter calendar templates
+        run: |
+          test -s "Globovetc 4.2/assets/template_day.png"
+          test -s "Globovetc 4.2/assets/template_week.png"
+          test -s "Globovetc 4.2/assets/template_month.png"
+          test -s "Globovetc 4.2/assets/calendar_december_2026.png"
+          test -s "Globovetc 4.2/assets/calendar_january_2027.png"
+          test -s "Globovetc 4.2/assets/calendar_february_2027.png"
