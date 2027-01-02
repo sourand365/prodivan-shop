@@ -3422,7 +3422,7 @@ const SUPPORT_COLLECTION = "courier-bot-support-v1";
 const SUPPORT_KEY = "main";
 
 const SUPPORT_JAR_URL =
-  "https://send.monobank.ua/jar/LojUrYF86";
+  "https://send.monobank.ua/jar/3EHf94yWpy";
 
 const SUPPORT_TEXT =
   "🛠 Каждое обновление бота — это часы работы, проверки и исправления ошибок.\n\n" +
@@ -4096,13 +4096,10 @@ bot.hears(/^болт$/i, async (ctx) => {
   await replyAndDeleteTrigger(
     ctx,
     '⚡⚡⚡\n<b>ВКЛЮЧАЕМ BOLT</b>\n\n' +
-    '@smurf1108\n' +
-    '@Aleksandr111020\n' +
-    '@j4_denmaRk\n' +
-    '@ser99ii\n' +
     '@globalist88\n' +
     '@swixwx\n' +
-    '@Invisiibllee\n\n' +
+    '@Invisiibllee\n' +
+    '@B_aa_l_d\n\n' +
     '⚡⚡⚡'
   );
 });
