@@ -83,8 +83,8 @@ try {
         $destination = Join-Path $root $item.Path
         $destinationDir = Split-Path -Parent $destination
         if (!(Test-Path $destinationDir)) { New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null }
-        Copy-Item -LiteralPath $source -Destination $destination -Force
         $changed += $item.Path
+        Copy-Item -LiteralPath $source -Destination $destination -Force
     }
 
     Push-Location $root
