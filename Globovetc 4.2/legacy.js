@@ -10067,11 +10067,11 @@ async function v3Calendar(ctx, monthInput) {
       if(amount<=0)continue;
       const isTop=top3.has(day-1),color=isTop?colors.top:(amount>average+350?colors.above:(amount<average-350?colors.below:colors.near));
       const label=fmt(amount);
-      cells.push('<rect x="'+(x+3*sx)+'" y="'+(y+31*sy)+'" width="'+(56*sx)+'" height="'+(15*sy)+'" rx="'+(4*sx)+'" fill="'+color+'" fill-opacity=".82"/>');
-      cells.push('<text x="'+(x+(isTop?25:31)*sx)+'" y="'+(y+43*sy)+'" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="'+((isTop?10:11)*sx)+'" font-weight="900">'+label+'</text>');
-      if(isTop)cells.push('<text x="'+(x+50*sx)+'" y="'+(y+43*sy)+'" text-anchor="middle" fill="#ffd84a" font-family="Arial,sans-serif" font-size="'+(13*sx)+'" font-weight="900">♛</text>');
+      cells.push('<rect x="'+(x+3*sx)+'" y="'+(y+36*sy)+'" width="'+(56*sx)+'" height="'+(11*sy)+'" rx="'+(4*sx)+'" fill="'+color+'" fill-opacity=".86"'+(isTop?' stroke="#ffd84a" stroke-width="'+(1.2*sx)+'"':'')+'/>');
+      cells.push('<text x="'+(x+(isTop?25:31)*sx)+'" y="'+(y+45*sy)+'" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="'+((isTop?9:10)*sx)+'" font-weight="900">'+label+'</text>');
+      if(isTop)cells.push('<text x="'+(x+50*sx)+'" y="'+(y+45*sy)+'" text-anchor="middle" fill="#ffd84a" font-family="Arial,sans-serif" font-size="'+(13*sx)+'" font-weight="900" filter="url(#goldGlow)">♛</text>');
     }
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'">'+cells.join("")+
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><defs><filter id="goldGlow"><feGaussianBlur stdDeviation="2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'+cells.join("")+
       '<g fill="#ffd84a" font-family="Arial,sans-serif" font-weight="900">'+
       '<text x="'+(190*sx)+'" y="'+(467*sy)+'" font-size="'+(17*sx)+'">'+fmt(total)+'</text>'+
       '<text x="'+(193*sx)+'" y="'+(488*sy)+'" font-size="'+(12*sx)+'">'+workdays+'</text>'+
