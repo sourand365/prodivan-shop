@@ -14,30 +14,7 @@ bot.use(async (ctx, next) => {
   return next();
 });
 
-// Счётчик команд и открытий статистики для секретных достижений.
-bot.use(async (ctx,next)=>{
-  try{
-    const raw=String(ctx.message?.text||"").trim();
-    if(raw && ctx.from?.id){
-      const recognized=/^(?:\/|(?:г|б|а|э|л)\s*\+?\s*\d+|чай\s*\+?\s*\d+|мой день$|моя неделя$|мой месяц(?:\s|$)|календарь(?:\s|$)|топ(?:\s|$)|статистика$|цель\s+\d+|сравнить\s|достижения$|мои достижения$|топ достижений$|запись\s|логи\s|отмена\s|диамант\s*[+-]|золото\s*[+-])/i.test(raw);
-      if(recognized){
-        const state=await v3LoadEarningsState();
-        const uid=String(ctx.from.id),day=v3DateISO(finalEarningsToday());
-        state.achievementActivity=state.achievementActivity||{};
-        state.achievementActivity[uid]=state.achievementActivity[uid]||{};
-        state.achievementActivity[uid][day]=state.achievementActivity[uid][day]||{commands:0,statsOpens:0,goalChanges:0};
-        state.achievementActivity[uid][day].commands=(Number(state.achievementActivity[uid][day].commands)||0)+1;
-        if(/^(?:топ\s+чай|топ\s+неделя|топ\s+месяц|топ\s+день|мой день$|моя неделя$|мой месяц(?:\s|$))/i.test(raw)){
-          state.achievementActivity[uid][day].statsOpens=(Number(state.achievementActivity[uid][day].statsOpens)||0)+1;
-        }
-        await finalEarningsSave(state);
-        await v3CheckAchievements(uid);
-      }
-      if(ctx.chat && ["group","supergroup"].includes(ctx.chat.type)) await v3CheckChatAchievement(ctx);
-    }
-  }catch(error){console.error("Achievement activity counter:",error.message);}
-  return next();
-});
+
 
 
 // ============================================================
@@ -9792,8 +9769,6 @@ bot.on("text", async (ctx, next) => {
 // быстрый ввод, история и адресная отмена записей.
 // ============================================================
 
-const V3_ACHIEVEMENT_START_DATE = "2026-11-19";
-
 async function v3LoadEarningsState() {
   const state = await finalEarningsLoad();
   if (!state.goals) state.goals = {};
@@ -9802,15 +9777,16 @@ async function v3LoadEarningsState() {
   if (!Array.isArray(state.audit)) state.audit = [];
   if (!Array.isArray(state.goalReportChatIds)) state.goalReportChatIds = [];
   if (!state.v3Sent) state.v3Sent = {};
-  if (!Array.isArray(state.achievements)) state.achievements = [];
-  if (state.achievementTrackingStart !== V3_ACHIEVEMENT_START_DATE) {
-    // Не удаляем историю наград при обновлении версии системы.
-    state.achievementTrackingStart = V3_ACHIEVEMENT_START_DATE;
-    await finalEarningsSave(state);
-  }
   if (!state.goalHistory) state.goalHistory = {};
   if (!state.goalHistory.day) state.goalHistory.day = {};
-  if (state.achievementsEnabled === undefined) state.achievementsEnabled = true;
+  let removedLegacyAwards = false;
+  for (const key of ["achievements","achievementsEnabled","achievementTrackingStart","achievementActivity","titles"]) {
+    if (Object.prototype.hasOwnProperty.call(state,key)) { delete state[key]; removedLegacyAwards = true; }
+  }
+  if (state.v3Sent && typeof state.v3Sent === "object") {
+    for (const key of Object.keys(state.v3Sent)) if (key.startsWith("achievements:")) { delete state.v3Sent[key]; removedLegacyAwards = true; }
+  }
+  if (removedLegacyAwards) await finalEarningsSave(state);
   return state;
 }
 
@@ -9841,7 +9817,6 @@ async function v3AddRecord(data) {
   if (state.records.length > 15000) state.records = state.records.slice(-15000);
   if (state.audit.length > 15000) state.audit = state.audit.slice(-15000);
   await finalEarningsSave(state);
-  await v3CheckAchievements(record.userId);
 }
 
 const v3OriginalEarningsAdd = finalEarningsAdd;
@@ -9900,17 +9875,9 @@ bot.hears(/^цель\s+(\d+)$/i, async ctx => {
   state.goalHistory.day[userId] = state.goalHistory.day[userId] || {};
   const previousGoal=state.goalHistory.day[userId][dateKey]||{};
   state.goalHistory.day[userId][dateKey] = { target, setAt, changedAfterComplete:!!(previousGoal.changedAfterComplete||changedAfterComplete) };
-  state.achievementActivity=state.achievementActivity||{};
-  state.achievementActivity[userId]=state.achievementActivity[userId]||{};
-  state.achievementActivity[userId][dateKey]=state.achievementActivity[userId][dateKey]||{commands:0,statsOpens:0,goalChanges:0,goalTargets:[]};
-  const activity=state.achievementActivity[userId][dateKey];
-  activity.goalChanges=(Number(activity.goalChanges)||0)+1;
-  activity.goalTargets=Array.isArray(activity.goalTargets)?activity.goalTargets:[];
-  activity.goalTargets.push(target);
   if (ctx.chat?.id && !state.goalReportChatIds.includes(ctx.chat.id)) state.goalReportChatIds.push(ctx.chat.id);
   state.goalReportChatId = ctx.chat?.id || state.goalReportChatId || null;
   await finalEarningsSave(state);
-  await v3CheckAchievements(userId);
   await ctx.reply("🎯 Дневная цель установлена\n\n👤 " + getTelegramDisplayName(ctx) + "\n💰 " + target + " грн");
 });
 
@@ -9946,16 +9913,11 @@ async function v3SendProgress(isFinal = false) {
 }
 
 let v3DailyTimerStarted = false;
-let v3AchievementBackfillStarted = false;
 function v3StartDailyTimer() {
   if (v3DailyTimerStarted) return;
   v3DailyTimerStarted = true;
   setInterval(async () => {
     try {
-      if(!v3AchievementBackfillStarted){
-        await v3EvaluateAllAchievements("instant");
-        v3AchievementBackfillStarted=true;
-      }
       const parts = new Intl.DateTimeFormat("en-GB",{timeZone:TIMEZONE,weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(new Date());
       const get = type => parts.find(x => x.type === type)?.value;
       const hour = Number(get("hour"));
@@ -9978,11 +9940,8 @@ function v3StartDailyTimer() {
       if (minute === "00" && hour >= 7 && hour <= 22 && (hour - 7) % 3 === 0) await v3SendProgress(false);
       if (minute === "59" && hour === 23) {
         await v3SendProgress(true);
-        await v3EvaluateAllAchievements("daily");
         const today=finalEarningsParseDate(v3DateISO(finalEarningsToday()));
-        if(today.getUTCDay()===0) await v3EvaluateAllAchievements("weekly");
         const tomorrow=new Date(today);tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
-        if(tomorrow.getUTCMonth()!==today.getUTCMonth()) await v3EvaluateAllAchievements("monthly");
       }
     } catch (error) { console.error("V3 daily timer:", error); }
   }, 20000);
@@ -10068,7 +10027,6 @@ bot.hears(/^отмена\s*\((.+?)\)(?:\s+\(?(\d+)\)?)?$/i, async ctx => {
   freshState.audit.push({at:freshRecord.canceledAt,action:"cancel",recordId:freshRecord.id,userId:String(userId),name,type:freshRecord.type,amount:freshRecord.amount,by:adminId});
   if(freshState.adminLogContexts)delete freshState.adminLogContexts[adminId];
   await finalEarningsSave(freshState);
-  await v3CheckAchievements(String(userId),true);
   await ctx.reply("✅ Запись отменена\n\n👤 "+name+"\n📅 "+finalEarningsDotDate(date)+"\n№"+(index+1)+" — "+record.amount+" грн");
 });
 
@@ -10264,1001 +10222,14 @@ async function v3BestDayForPeriod(userId, period, periodKey) {
 // V3 ACHIEVEMENTS SYSTEM — 25 awards, period-aware and persistent
 // ============================================================
 
-const V3_ACHIEVEMENTS = [
-  {
-    "id": "dvushka",
-    "name": "Двушка",
-    "description": "Больше 2 000 грн заработка за день",
-    "repeat": "day"
-  },
-  {
-    "id": "korol_smeny",
-    "name": "Король смены",
-    "description": "Больше 10 000 грн заработка за день",
-    "repeat": "day"
-  },
-  {
-    "id": "zhirny_kush",
-    "name": "Жирный куш",
-    "description": "Больше 5 000 грн заработка за день",
-    "repeat": "day"
-  },
-  {
-    "id": "denezhny_dozhd",
-    "name": "Денежный дождь",
-    "description": "50 000 грн заработка за неделю",
-    "repeat": "week"
-  },
-  {
-    "id": "denezhny_meshok",
-    "name": "Денежный мешок",
-    "description": "150 000 грн заработка за месяц",
-    "repeat": "month"
-  },
-  {
-    "id": "pervyi_vyhod",
-    "name": "Первый выход",
-    "description": "Первая любая рабочая запись",
-    "repeat": "once"
-  },
-  {
-    "id": "znakomstvo_s_chatom",
-    "name": "Знакомство с чатом",
-    "description": "Отправить первое обычное текстовое сообщение в общем чате",
-    "repeat": "once"
-  },
-  {
-    "id": "trudyaga",
-    "name": "Трудяга",
-    "description": "7 рабочих дней подряд",
-    "repeat": "once"
-  },
-  {
-    "id": "bez_otdyha",
-    "name": "Без отдыха",
-    "description": "10 рабочих дней подряд",
-    "repeat": "once"
-  },
-  {
-    "id": "zhelezny_chelovek",
-    "name": "Железный человек",
-    "description": "20 рабочих дней подряд",
-    "repeat": "once"
-  },
-  {
-    "id": "mashina",
-    "name": "Машина",
-    "description": "Отработать каждый календарный день месяца",
-    "repeat": "month"
-  },
-  {
-    "id": "veteran",
-    "name": "Ветеран",
-    "description": "100 рабочих дней с 19.11.2026",
-    "repeat": "once"
-  },
-  {
-    "id": "pervye_500",
-    "name": "Первые 500",
-    "description": "Получить 500 грн чаевых одним начислением",
-    "repeat": "once"
-  },
-  {
-    "id": "kasar",
-    "name": "Касарь",
-    "description": "Больше 1 000 грн чаевых за день",
-    "repeat": "day"
-  },
-  {
-    "id": "chainik",
-    "name": "Чайник",
-    "description": "Больше 2 000 грн чаевых за день",
-    "repeat": "day"
-  },
-  {
-    "id": "shlyuha_klienta",
-    "name": "Шлюшка клиента",
-    "description": "Больше 2 000 грн чаевых одним начислением",
-    "repeat": "once"
-  },
-  {
-    "id": "pidaras",
-    "name": "Пидарас",
-    "description": "Больше 5 000 грн чаевых за день",
-    "repeat": "day"
-  },
-  {
-    "id": "otsosal_klientu",
-    "name": "Отсосал клиенту",
-    "description": "Одним начислением больше 1 000, но не больше 2 000 грн чаевых",
-    "repeat": "once"
-  },
-  {
-    "id": "chainaya_imperiya",
-    "name": "Чайная империя",
-    "description": "30 000 грн чаевых за месяц",
-    "repeat": "month"
-  },
-  {
-    "id": "rab_100",
-    "name": "Ебать ты раб",
-    "description": "Выполнить дневную цель на 100%",
-    "repeat": "day"
-  },
-  {
-    "id": "perevypolnil_plan",
-    "name": "Перевыполнил план",
-    "description": "Выполнить дневную цель на 150%",
-    "repeat": "day"
-  },
-  {
-    "id": "bez_ostanovki",
-    "name": "Без остановки",
-    "description": "Выполнить дневную цель 7 дней подряд",
-    "repeat": "day"
-  },
-  {
-    "id": "rab_mesyatsa",
-    "name": "Раб месяца",
-    "description": "Выполнить месячную цель на 100%",
-    "repeat": "month"
-  },
-  {
-    "id": "na_kurazhe",
-    "name": "На кураже",
-    "description": "Выполнить дневную цель 3 дня подряд",
-    "repeat": "day"
-  },
-  {
-    "id": "absolyutny_rab",
-    "name": "Абсолютный раб",
-    "description": "Выполнить дневную цель 20 дней подряд",
-    "repeat": "once"
-  },
-];
-const V3_TITLES = [
-  { id: "papa_na_raione", name: "Папа на районе", description: "Лидер месячного заработка" },
-  { id: "luchshiy_ponedelnik", name: "Лучший понедельник", description: "Рекорд заработка среди понедельников" },
-  { id: "luchshaya_subbota", name: "Лучшая суббота", description: "Рекорд заработка среди суббот" }
-];
-
-const V3_SECRET_ACHIEVEMENTS = [
-  {
-    "id": "tri_topora",
-    "name": "Три топора",
-    "description": "Ровно 777 грн чаевых за день",
-    "secret": true
-  },
-  {
-    "id": "kopeika_k_kopeike",
-    "name": "Копейка к копейке",
-    "description": "Ровно 1 000 грн заработка за день",
-    "secret": true
-  },
-  {
-    "id": "huzhe_zarplaty",
-    "name": "Хуже зарплаты",
-    "description": "Чаевых за день больше, чем заработка",
-    "secret": true
-  },
-  {
-    "id": "kazhdyi_den_kak_nado",
-    "name": "Каждый день как надо",
-    "description": "Выполнять дневную цель в каждый рабочий день месяца",
-    "secret": true
-  },
-  {
-    "id": "novogodniy_yobar",
-    "name": "Новогодний ёбарь",
-    "description": "Отработать 31 декабря или 1 января",
-    "secret": true
-  },
-  {
-    "id": "pyatnitsa_13",
-    "name": "Пятница 13-е",
-    "description": "Отработать в пятницу 13-го",
-    "secret": true
-  },
-  {
-    "id": "zerkalo",
-    "name": "Зеркало, блядь",
-    "description": "Ровно 2 222 грн заработка за день",
-    "secret": true
-  },
-  {
-    "id": "dyavolskiy_den",
-    "name": "Дьявольский день",
-    "description": "Ровно 666 грн чаевых за день",
-    "secret": true
-  },
-  {
-    "id": "utrenniy_yobar",
-    "name": "Утренний ёбарь",
-    "description": "Выполнить дневную цель до 18:00",
-    "secret": true
-  },
-  {
-    "id": "otryv_suka",
-    "name": "Отрыв, сука",
-    "description": "Заработать вдвое больше второго места за день",
-    "secret": true
-  },
-  {
-    "id": "vechnyi_top",
-    "name": "Вечный топ",
-    "description": "Занимать первое место 10 дней подряд",
-    "secret": true
-  },
-  {
-    "id": "bliznetsy",
-    "name": "Близнецы",
-    "description": "Два дня подряд заработать одинаковую сумму",
-    "secret": true
-  },
-  {
-    "id": "tysyachnyi_klient",
-    "name": "Тысячный клиент",
-    "description": "Получить 1 000-е начисление чаевых",
-    "secret": true
-  },
-  {
-    "id": "skromnyaga",
-    "name": "Скромняга",
-    "description": "Установить дневную цель 1 грн",
-    "secret": true
-  },
-  {
-    "id": "mechtatel",
-    "name": "Мечтатель, блядь",
-    "description": "Установить дневную цель 100 000 грн",
-    "secret": true
-  },
-  {
-    "id": "statistik",
-    "name": "Статистик",
-    "description": "10 раз открыть топ чай, топ неделю, топ месяц, топ день, мой день, моя неделя или мой месяц за день",
-    "secret": true
-  },
-  {
-    "id": "bez_plana",
-    "name": "Без плана",
-    "description": "Отработать смену без установленной дневной цели",
-    "secret": true
-  },
-  {
-    "id": "zadrot_bota",
-    "name": "Задрот бота",
-    "description": "Выполнить 30 распознаваемых команд бота за день",
-    "secret": true
-  },
-  {
-    "id": "lentyay",
-    "name": "Лентяй, блядь",
-    "description": "Не выходить на смену 7 дней после рабочих смен",
-    "secret": true
-  },
-  {
-    "id": "filosof",
-    "name": "Философ",
-    "description": "Изменить дневную цель 10 раз за день",
-    "secret": true
-  },
-  {
-    "id": "dyhanie_v_spinu",
-    "name": "Дыхание в спину",
-    "description": "Отставать от лидера недельного рейтинга менее чем на 500 грн",
-    "secret": true
-  },
-  {
-    "id": "fartovaya_grivna",
-    "name": "Фартовая гривна",
-    "description": "Заработок за день заканчивается на 777",
-    "secret": true
-  },
-  {
-    "id": "pervaya_kaplya",
-    "name": "Первая капля",
-    "description": "Получить первое начисление чаевых",
-    "secret": true
-  },
-  {
-    "id": "sotenka",
-    "name": "Сотенка",
-    "description": "Получить 100 грн чаевых одним начислением",
-    "secret": true
-  },
-  {
-    "id": "sotyi_klient",
-    "name": "Сотый клиент",
-    "description": "Получить 100-е начисление чаевых",
-    "secret": true
-  },
-  {
-    "id": "chainyi_fontan",
-    "name": "Чайный фонтан",
-    "description": "Получить 20 начислений чаевых за день",
-    "secret": true
-  },
-  {
-    "id": "dvesti_tysyach_chaya",
-    "name": "Двести тысяч чая",
-    "description": "Получить 200 000 грн чаевых с начала системы",
-    "secret": true
-  },
-  {
-    "id": "million_chaya",
-    "name": "Миллион чая",
-    "description": "Получить 1 000 000 грн чаевых с начала системы",
-    "secret": true
-  },
-  {
-    "id": "peredumal",
-    "name": "Передумал",
-    "description": "Изменить цель после её выполнения",
-    "secret": true
-  },
-  {
-    "id": "luchshe_sebya_vchera",
-    "name": "Лучше себя вчерашнего",
-    "description": "Зарабатывать больше предыдущего дня 5 дней подряд",
-    "secret": true
-  },
-  {
-    "id": "huzhe_no_stabilno",
-    "name": "Хуже, но стабильно",
-    "description": "Три дня подряд быть на 10% ниже командного среднего",
-    "secret": true
-  },
-  {
-    "id": "zolotaya_seredina",
-    "name": "Золотая середина",
-    "description": "Средний заработок за смену за месяц равен командному среднему",
-    "secret": true
-  },
-  {
-    "id": "skachok",
-    "name": "Скачок",
-    "description": "Заработать за месяц на 50% больше предыдущего месяца",
-    "secret": true
-  },
-  {
-    "id": "obval",
-    "name": "Обвал, сука",
-    "description": "Заработать за месяц на 50% меньше предыдущего месяца",
-    "secret": true
-  },
-  {
-    "id": "podem_s_kolen",
-    "name": "Подъём с колен",
-    "description": "После падения увеличить заработок следующего месяца на 100%",
-    "secret": true
-  },
-  {
-    "id": "tot_zhe_den",
-    "name": "Тот же день, что и раньше",
-    "description": "Повторить заработок дня недельной давности",
-    "secret": true
-  },
-  {
-    "id": "eho",
-    "name": "Эхо",
-    "description": "Повторить заработок того же числа предыдущего месяца",
-    "secret": true
-  },
-  {
-    "id": "polsotni",
-    "name": "Полсотни",
-    "description": "Получить 50 достижений",
-    "secret": true
-  },
-  {
-    "id": "sotka_dostizheniy",
-    "name": "Сотка достижений",
-    "description": "Получить 100 достижений",
-    "secret": true
-  },
-  {
-    "id": "sekretnyi_agent",
-    "name": "Секретный агент",
-    "description": "Открыть 25 скрытых достижений",
-    "secret": true
-  },
-  {
-    "id": "tri_za_den",
-    "name": "Три за день",
-    "description": "Получить 3 достижения за один день",
-    "secret": true
-  },
-  {
-    "id": "pyat_za_smenu",
-    "name": "Пять за смену",
-    "description": "Получить 5 достижений за одну смену",
-    "secret": true
-  },
-  {
-    "id": "ohotnik_za_achivkami",
-    "name": "Охотник за ачивками",
-    "description": "Получать достижение каждый день календарной недели",
-    "secret": true
-  },
-  {
-    "id": "vyebannyi_zhiznyu",
-    "name": "Выебанный жизнью",
-    "description": "Отработать 365 рабочих дней с 19.11.2026",
-    "secret": true
-  },
-  {
-    "id": "vernulsya",
-    "name": "Вернулся, блядь",
-    "description": "Вернуться на смену после перерыва 7 и более дней",
-    "secret": true
-  },
-  {
-    "id": "ebanutiiy",
-    "name": "Ебанутый",
-    "description": "Выполнить дневную цель на 300%",
-    "secret": true
-  },
-  {
-    "id": "nahuy_plan",
-    "name": "Нахуй план",
-    "description": "Выполнить месячную цель на 150%",
-    "secret": true
-  },
-  {
-    "id": "dosrochno",
-    "name": "Досрочно, сука",
-    "description": "Выполнить месячную цель до 20-го числа",
-    "secret": true
-  },
-  {
-    "id": "zaebis_tri_raza",
-    "name": "Заебись три раза",
-    "description": "Выполнить месячную цель 3 месяца подряд",
-    "secret": true
-  }
-];
-
-function v3AchievementDate(award) {
-  if(award?.earnedDate) return String(award.earnedDate).slice(0,10);
-  if(!award?.earnedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(award?.periodKey||""))) return String(award.periodKey);
-  if(!award?.earnedAt) return "";
-  const date=new Date(award.earnedAt);
-  if(Number.isNaN(date.getTime())) return "";
-  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:TIMEZONE,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
-  const get=type=>parts.find(x=>x.type===type)?.value||"";
-  return get("year")+"-"+get("month")+"-"+get("day");
+// Старые команды и кнопки достижений оставлены только как заглушки.
+async function v3AchievementsStub(ctx) {
+  if (ctx.callbackQuery && ctx.answerCbQuery) await ctx.answerCbQuery("Достижения в разработке!");
+  await ctx.reply("🏆 Достижения в разработке!");
 }
-
-function v3AchievementGetMeta(id) {
-  return V3_ACHIEVEMENTS.find(x => x.id === id) || V3_SECRET_ACHIEVEMENTS.find(x => x.id === id) || V3_TITLES.find(x => x.id === id);
-}
-
-function v3AchievementPeriodKey(repeat, dayISO, weekKey, monthKey) {
-  if (repeat === "day") return dayISO;
-  if (repeat === "week") return weekKey;
-  if (repeat === "month") return monthKey;
-  return "all";
-}
-
-async function v3AchievementBuildSnapshot() {
-  const state = await v3LoadEarningsState();
-  const tipsState = await loadTipsState();
-  await ensureTipsDay(tipsState);
-  const users = new Map();
-  const ensureUser = (id, name) => {
-    id = String(id);
-    if (!users.has(id)) users.set(id,{userId:id,name:name || state.users?.[id]?.name || "Курьер",days:{},maxSingleTip:0});
-    if (name) users.get(id).name = name;
-    return users.get(id);
-  };
-  const ensureDay = (user, iso) => {
-    if (!user.days[iso]) user.days[iso] = {earnings:0,quests:0,tea:0,total:0};
-    if (!Number.isFinite(Number(user.days[iso].quests))) user.days[iso].quests = 0;
-    return user.days[iso];
-  };
-  for (const [dateKey,day] of Object.entries(state.days || {})) {
-    const parsed = finalEarningsParseDate(dateKey);
-    if (!parsed) continue;
-    const iso = finalEarningsISODate(parsed);
-    if (iso < V3_ACHIEVEMENT_START_DATE) continue;
-    for (const [id,item] of Object.entries(day || {})) {
-      if (!item) continue;
-      const user = ensureUser(id,item.name);
-      const row = ensureDay(user,iso);
-      row.earnings += (Number(item.glovo)||0)+(Number(item.bolt)||0)+(Number(item.ipost)||Number(item.iposr)||0)+(Number(item.bolttr)||0)+(Number(item.personal)||0)+(Number(item.floors)||0);
-      row.quests += Number(item.quests)||0;
-    }
-  }
-  const tipDays = [];
-  if (tipsState.currentDate) tipDays.push({date:tipsState.currentDate,tips:tipsState.today || {}});
-  for (const day of tipsState.archive || []) if (day?.date) tipDays.push(day);
-  for (const day of tipDays) {
-    const parsed = finalEarningsParseDate(day.date);
-    if (!parsed) continue;
-    const iso = finalEarningsISODate(parsed);
-    if (iso < V3_ACHIEVEMENT_START_DATE) continue;
-    for (const [id,item] of Object.entries(day.tips || {})) {
-      if (!item) continue;
-      const user = ensureUser(id,item.name);
-      ensureDay(user,iso).tea += Number(item.amount)||0;
-    }
-  }
-  for (const [id,user] of Object.entries(state.users || {})) ensureUser(id,user?.name);
-  for (const record of state.records || []) {
-    if (!record || record.type !== "tea" || record.canceledAt || String(record.dateKey || "") < V3_ACHIEVEMENT_START_DATE) continue;
-    const user = ensureUser(record.userId,record.name);
-    user.maxSingleTip = Math.max(user.maxSingleTip,Number(record.amount)||0);
-  }
-  for (const user of users.values()) {
-    for (const row of Object.values(user.days)) row.total = row.earnings + row.tea;
-  }
-  const today = v3DateISO(finalEarningsToday());
-  const todayDate = finalEarningsParseDate(today);
-  const monthKey = finalEarningsMonthKey(todayDate);
-  const weekKey = finalEarningsWeekKey(todayDate);
-  const monthTotals = {};
-  for (const [id,user] of users) {
-    let weekTotal=0,monthTotal=0,monthTea=0;
-    for (const [iso,row] of Object.entries(user.days)) {
-      const date=finalEarningsParseDate(iso);
-      if (!date) continue;
-      if (finalEarningsWeekKey(date)===weekKey) weekTotal+=row.earnings+(Number(row.quests)||0);
-      if (finalEarningsMonthKey(date)===monthKey) {monthTotal+=row.earnings+(Number(row.quests)||0);monthTea+=row.tea;}
-    }
-    monthTotals[id]={total:monthTotal,tea:monthTea};
-    user.weekTotal=weekTotal;
-    user.monthTotal=monthTotal;
-    user.monthTea=monthTea;
-    user.today=user.days[today] || {earnings:0,tea:0,total:0};
-    user.workDates=Object.keys(user.days).filter(date=>(Number(user.days[date].earnings)||0)+(Number(user.days[date].tea)||0)>0).sort();
-    user.workdayCount=user.workDates.length;
-    let streak=0;
-    const workSet=new Set(user.workDates);
-    for(let d=new Date(today+"T00:00:00Z");;d.setUTCDate(d.getUTCDate()-1)){
-      const iso=finalEarningsISODate(d);
-      if(!workSet.has(iso)) break;
-      streak++;
-    }
-    user.workStreak=streak;
-    const monthStart=monthKey+"-01";
-    const daysInMonth=new Date(Date.UTC(todayDate.getUTCFullYear(),todayDate.getUTCMonth()+1,0)).getUTCDate();
-    user.monthWorkdays=user.workDates.filter(x=>x.startsWith(monthKey+"-")).length;
-    user.daysInMonth=daysInMonth;
-    user.isMonthEnd=Number(today.slice(8,10))===daysInMonth;
-    user.dailyGoalHistory=state.goalHistory?.day?.[id] || {};
-    const currentDailyGoal=state.goals?.day?.[id];
-    user.todayGoal=currentDailyGoal?.dateKey===today?Number(currentDailyGoal.target)||0:Number(user.dailyGoalHistory?.[today]?.target)||0;
-    let goalStreak=0;
-    for(let d=new Date(today+"T00:00:00Z");;d.setUTCDate(d.getUTCDate()-1)){
-      const iso=finalEarningsISODate(d);
-      const target=Number(user.dailyGoalHistory?.[iso]?.target)||(iso===today?user.todayGoal:0);
-      const earned=Number(user.days[iso]?.total)||0;
-      if(!(target>0) || earned<target) break;
-      goalStreak++;
-    }
-    user.goalStreak=goalStreak;
-    const monthGoal=state.goals?.month?.[id];
-    user.monthGoal=monthGoal?.periodKey===monthKey?Number(monthGoal.target)||0:0;
-    user.monthGoalPercent=user.monthGoal>0?monthTotal/user.monthGoal*100:0;
-  }
-  const maxMonth = Math.max(0,...Object.values(monthTotals).map(x=>x.total));
-  return {state,users,today,monthKey,weekKey,monthTotals,maxMonth};
-}
-
-async function v3AchievementGrant(snapshot,userId,achievementId,periodKey,newAwards) {
-  const meta=v3AchievementGetMeta(achievementId);
-  if(!meta || V3_TITLES.some(x=>x.id===achievementId)) return;
-  const state=snapshot.state;
-  if(!Array.isArray(state.achievements)) state.achievements=[];
-  const awardKey=achievementId+":"+periodKey;
-  const alreadyAwarded=state.achievements.some(x=>{
-    if(String(x.userId)!==String(userId) || x.achievementId!==achievementId) return false;
-    if(meta.repeat==="once" || periodKey==="all") return true;
-    return x.awardKey===awardKey || String(x.periodKey||"")===String(periodKey);
-  });
-  if(alreadyAwarded) return;
-  const user=snapshot.users.get(String(userId));
-  const award={awardKey,userId:String(userId),name:user?.name||state.users?.[String(userId)]?.name||"Курьер",achievementId,periodKey,earnedAt:new Date().toISOString(),earnedDate:snapshot.today};
-  state.achievements.push(award);
-  newAwards.push(award);
-}
-
-const V3_ACHIEVEMENT_PHASES = {
-  instant: new Set(["lentyay","denezhny_dozhd","denezhny_meshok","pervyi_vyhod","trudyaga","bez_otdyha","zhelezny_chelovek","veteran","pervye_500","kasar","chainik","shlyuha_klienta","pidaras","otsosal_klientu","chainaya_imperiya","rab_100","perevypolnil_plan","bez_ostanovki","rab_mesyatsa","na_kurazhe","absolyutny_rab","novogodniy_yobar","pyatnitsa_13","utrenniy_yobar","tysyachnyi_klient","skromnyaga","mechtatel","statistik","zadrot_bota","filosof","pervaya_kaplya","sotenka","sotyi_klient","chainyi_fontan","dvesti_tysyach_chaya","million_chaya","peredumal","kazhdyi_den_kak_nado","vyebannyi_zhiznyu","vernulsya","ebanutiiy","nahuy_plan","dosrochno","zaebis_tri_raza","polsotni","sotka_dostizheniy","sekretnyi_agent","tri_za_den","pyat_za_smenu","ohotnik_za_achivkami"]),
-  daily: new Set(["dvushka","korol_smeny","zhirny_kush","tri_topora","kopeika_k_kopeike","huzhe_zarplaty","zerkalo","dyavolskiy_den","otryv_suka","vechnyi_top","bliznetsy","bez_plana","lentyay","fartovaya_grivna","luchshe_sebya_vchera","huzhe_no_stabilno","tot_zhe_den","eho"]),
-  weekly: new Set(["dyhanie_v_spinu"]),
-  monthly: new Set(["mashina","zolotaya_seredina","skachok","obval"])
-};
-
-async function v3EvaluateAchievementsForUser(snapshot,userId,newAwards,phase="instant") {
-  const allowed=V3_ACHIEVEMENT_PHASES[phase] || new Set();
-  const award=async(id,period)=>{if(allowed.has(id)) await v3AchievementGrant(snapshot,userId,id,period,newAwards);};
-  const user=snapshot.users.get(String(userId));
-  if(!user) return;
-  const dayKey=snapshot.today, weekKey=snapshot.weekKey, monthKey=snapshot.monthKey;
-  const todayDate=finalEarningsParseDate(dayKey);
-  const daily=user.today.earnings, tea=user.today.tea;
-  const goalDaily=user.today.total;
-  const workedToday=(Number(user.today.total)||0)>0;
-  if(daily>2000) await award("dvushka",dayKey);
-  if(daily>10000) await award("korol_smeny",dayKey);
-  if(daily>5000) await award("zhirny_kush",dayKey);
-  if(user.weekTotal>=50000) await award("denezhny_dozhd",weekKey);
-  if(user.monthTotal>=150000) await award("denezhny_meshok",monthKey);
-  if(user.workdayCount>=1) await award("pervyi_vyhod","all");
-  if(user.workStreak>=7) await award("trudyaga","all");
-  if(user.workStreak>=10) await award("bez_otdyha","all");
-  if(user.workStreak>=20) await award("zhelezny_chelovek","all");
-  if(user.isMonthEnd && user.monthWorkdays===user.daysInMonth) await award("mashina",monthKey);
-  if(user.workdayCount>=100) await award("veteran","all");
-  const tipRecordsForUser=(snapshot.state.records||[]).filter(x=>x && x.type==="tea" && !x.canceledAt && String(x.userId)===String(userId) && String(x.dateKey||"")>=V3_ACHIEVEMENT_START_DATE);
-  if(tipRecordsForUser.some(x=>Number(x.amount)===500)) await award("pervye_500","all");
-  if(tea>1000) await award("kasar",dayKey);
-  if(tea>2000) await award("chainik",dayKey);
-  if(user.maxSingleTip>2000) await award("shlyuha_klienta","all");
-  if(tea>5000) await award("pidaras",dayKey);
-  if(tipRecordsForUser.some(x=>Number(x.amount)>1000 && Number(x.amount)<=2000)) await award("otsosal_klientu","all");
-  if(user.monthTea>=30000) await award("chainaya_imperiya",monthKey);
-  const dailyGoal=user.todayGoal;
-  const goalPercent=dailyGoal>0?goalDaily/dailyGoal*100:0;
-  if(goalPercent>=100) await award("rab_100",dayKey);
-  if(goalPercent>=150) await award("perevypolnil_plan",dayKey);
-  if(user.goalStreak>=20) await award("absolyutny_rab","all");
-  if(user.goalStreak>=7) await award("bez_ostanovki",dayKey);
-  if(user.goalStreak>=3) await award("na_kurazhe",dayKey);
-  if(user.monthGoal>0 && user.monthGoalPercent>=100) await award("rab_mesyatsa",monthKey);
-  // «Папа на районе» теперь хранится как переходящее звание, а не достижение.
-  // Скрытые достижения — вычисляются по накопленной истории, но только после даты старта.
-  const secretAward = async (id, period) => { if(allowed.has(id)) await v3AchievementGrant(snapshot,userId,id,period || "all",newAwards); };
-  const allAwards = snapshot.state.achievements || [];
-  const userAwards = allAwards.filter(x=>String(x.userId)===String(userId) && !V3_TITLES.some(t=>t.id===x.achievementId));
-  const secretAwards = userAwards.filter(x=>V3_SECRET_ACHIEVEMENTS.some(m=>m.id===x.achievementId));
-  const dayRows = Object.entries(user.days).sort((a,b)=>a[0].localeCompare(b[0]));
-  const workRows = dayRows.filter(([d,x])=>(Number(x.earnings)||0)+(Number(x.tea)||0)>0);
-  const tipRecords = (snapshot.state.records||[]).filter(x=>x && x.type==="tea" && !x.canceledAt && String(x.userId)===String(userId) && String(x.dateKey)>=V3_ACHIEVEMENT_START_DATE);
-  const tipTotal = Object.values(user.days).reduce((n,row)=>n+(Number(row.tea)||0),0);
-  const tipCount = tipRecords.length;
-  const todayTips = tipRecords.filter(x=>x.dateKey===dayKey);
-
-  // Календарные и рейтинговые секреты.
-  const dayDate=finalEarningsParseDate(dayKey);
-  const weekday=dayDate.getUTCDay();
-  const dayOfMonth=dayDate.getUTCDate();
-  if((dayKey.endsWith("-12-31") || dayKey.endsWith("-01-01")) && (Number(user.today.total)||0)>0) await secretAward("novogodniy_yobar",dayKey);
-  if(weekday===5 && dayOfMonth===13 && (Number(user.today.total)||0)>0) await secretAward("pyatnitsa_13",dayKey);
-  const dayRank=[...snapshot.users.values()].map(x=>({id:x.userId,total:Number(x.days?.[dayKey]?.earnings)||0})).sort((a,b)=>b.total-a.total);
-  if(dayRank[0]?.id===String(userId) && dayRank[0]?.total>0 && dayRank[1]?.total>0 && dayRank[0].total>=dayRank[1].total*2) await secretAward("otryv_suka",dayKey);
-  if(dayRank[0]?.total>0 && Number(user.days?.[dayKey]?.earnings)===dayRank[0].total) {
-    let topRun=0;
-    for(let n=0;n<10;n++){const d=new Date(dayKey+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-n);const k=finalEarningsISODate(d);const ranking=[...snapshot.users.values()].map(x=>({id:x.userId,total:Number(x.days?.[k]?.earnings)||0})).sort((a,b)=>b.total-a.total);if(ranking[0]?.total>0 && Number(user.days?.[k]?.earnings)===ranking[0].total)topRun++;else break;}
-    if(topRun===10) await secretAward("vechnyi_top","all");
-  }
-  const weekAgo=new Date(dayKey+"T00:00:00Z");weekAgo.setUTCDate(weekAgo.getUTCDate()-7);
-  const weekAgoKey=finalEarningsISODate(weekAgo);
-  if(daily>0 && user.days[weekAgoKey] && Number(user.days[weekAgoKey].earnings)>0 && daily===user.days[weekAgoKey].earnings) await secretAward("tot_zhe_den",dayKey);
-  const monthAgo=new Date(Date.UTC(dayDate.getUTCFullYear(),dayDate.getUTCMonth()-1,dayDate.getUTCDate()));
-  const monthAgoKey=finalEarningsISODate(monthAgo);
-  if(daily>0 && monthAgoKey>=V3_ACHIEVEMENT_START_DATE && user.days[monthAgoKey] && Number(user.days[monthAgoKey].earnings)>0 && daily===user.days[monthAgoKey].earnings) await secretAward("eho",dayKey);
-  // Рекорды по дням недели за всё время новой системы.
-  let weekdayRecord=0;
-  for(const [date,entry] of Object.entries(user.days)){const dt=finalEarningsParseDate(date);if(dt && dt.getUTCDay()===weekday && (weekday===1||weekday===6)) weekdayRecord=Math.max(weekdayRecord,Number(entry.earnings)||0);}
-  // Рекорды понедельников и суббот обрабатываются отдельной системой званий.
-  // Командное среднее за день: общий заработок / общее число курьерских смен.
-  const dayWorkers=[...snapshot.users.values()].filter(x=>x.workDates.includes(dayKey));
-  const teamDayAverage=dayWorkers.length?dayWorkers.reduce((n,x)=>n+(Number(x.days?.[dayKey]?.earnings)||0),0)/dayWorkers.length:0;
-  const belowTeamAverage=dayWorkers.length>0 && teamDayAverage>0 && workedToday && daily<=teamDayAverage*0.9;
-  let belowRun=belowTeamAverage?1:0;
-  if(belowTeamAverage){for(let n=1;n<3;n++){const dt=new Date(dayKey+"T00:00:00Z");dt.setUTCDate(dt.getUTCDate()-n);const k=finalEarningsISODate(dt);const workers=[...snapshot.users.values()].filter(x=>x.workDates.includes(k));const avg=workers.length?workers.reduce((sum,x)=>sum+(Number(x.days?.[k]?.earnings)||0),0)/workers.length:0;const own=Number(user.days?.[k]?.earnings)||0;if(!workers.length||avg<=0||!user.workDates.includes(k)||own>avg*0.9)break;belowRun++;}}
-  if(belowRun===3) await secretAward("huzhe_no_stabilno",dayKey);
-  // Цель достигнута до 18:00: проверяем время записей заработка за этот день.
-  if(dailyGoal>0){
-    const timed=(snapshot.state.records||[]).filter(x=>x && !x.canceledAt && String(x.userId)===String(userId) && x.dateKey===dayKey && x.createdAt);
-    let sumBefore18=0;
-    for(const rec of timed.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)))){const dt=new Date(rec.createdAt);const parts=new Intl.DateTimeFormat("en-GB",{timeZone:TIMEZONE,hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(dt);const hh=Number(parts.find(x=>x.type==="hour")?.value);if(hh<18)sumBefore18+=Number(rec.amount)||0;}
-    if(sumBefore18>=dailyGoal) await secretAward("utrenniy_yobar",dayKey);
-  }
-  // Секреты, основанные на изменении дневной цели и активности в боте.
-  const activity=snapshot.state.achievementActivity?.[userId]?.[dayKey] || {};
-  if((Number(activity.statsOpens)||0)>=10) await secretAward("statistik",dayKey);
-  if((Number(activity.commands)||0)>=30) await secretAward("zadrot_bota",dayKey);
-  if((Number(activity.goalChanges)||0)>=10) await secretAward("filosof",dayKey);
-  if(user.dailyGoalHistory?.[dayKey]?.changedAfterComplete) await secretAward("peredumal",dayKey);
-  // Метадостижения считаются по всем обычным и скрытым наградам.
-  const awardsToday=userAwards.filter(x=>String(x.periodKey)===dayKey || v3AchievementDate(x)===dayKey);
-  const newToday=newAwards.filter(x=>String(x.userId)===String(userId) && (x.periodKey===dayKey || v3AchievementDate(x)===dayKey));
-  if(awardsToday.length+newToday.length>=3) await secretAward("tri_za_den",dayKey);
-  if(awardsToday.length+newToday.length>=5) await secretAward("pyat_za_smenu",dayKey);
-  const weekStart=new Date(dayKey+"T00:00:00Z");weekStart.setUTCDate(weekStart.getUTCDate()-((weekday+6)%7));
-  const weekDates=new Set(Array.from({length:7},(_,i)=>{const d=new Date(weekStart);d.setUTCDate(d.getUTCDate()+i);return finalEarningsISODate(d);}));
-  const achievementDays=new Set(userAwards.map(x=>v3AchievementDate(x)).filter(x=>weekDates.has(x)));
-  for(const x of newToday) achievementDays.add(dayKey);
-  if(achievementDays.size>=7) await secretAward("ohotnik_za_achivkami",weekKey);
-
-  if(tea===777) await secretAward("tri_topora",dayKey);
-  if(daily===1000) await secretAward("kopeika_k_kopeike",dayKey);
-  if(tea>user.today.earnings) await secretAward("huzhe_zarplaty",dayKey);
-  if(daily===2222) await secretAward("zerkalo",dayKey);
-  if(tea===666) await secretAward("dyavolskiy_den",dayKey);
-  if(daily>0 && daily%1000===777) await secretAward("fartovaya_grivna",dayKey);
-  if(tipCount>=1) await secretAward("pervaya_kaplya","all");
-  if(tipRecords.some(x=>Number(x.amount)===100)) await secretAward("sotenka","all");
-  if(tipCount>=100) await secretAward("sotyi_klient","all");
-  if(tipCount>=1000) await secretAward("tysyachnyi_klient","all");
-  if(tipTotal>=200000) await secretAward("dvesti_tysyach_chaya","all");
-  if(tipTotal>=1000000) await secretAward("million_chaya","all");
-  if(todayTips.length>=20) await secretAward("chainyi_fontan",dayKey);
-  if(user.workdayCount>=365) await secretAward("vyebannyi_zhiznyu","all");
-  if(user.todayGoal===1 || (activity.goalTargets||[]).includes(1)) await secretAward("skromnyaga","all");
-  if(user.todayGoal===100000 || (activity.goalTargets||[]).includes(100000)) await secretAward("mechtatel","all");
-  if(goalPercent>=300) await secretAward("ebanutiiy",dayKey);
-  if(user.monthGoal>0 && user.monthGoalPercent>=150) await secretAward("nahuy_plan",monthKey);
-  if(user.monthGoal>0 && user.monthGoalPercent>=100 && Number(dayKey.slice(8,10))<20) await secretAward("dosrochno",monthKey);
-  const priorMonthForRecovery=new Date(Date.UTC(todayDate.getUTCFullYear(),todayDate.getUTCMonth()-1,1));
-  const priorKeyForRecovery=finalEarningsMonthKey(priorMonthForRecovery);
-  const twoMonthsForRecovery=new Date(Date.UTC(todayDate.getUTCFullYear(),todayDate.getUTCMonth()-2,1));
-  const twoMonthsKeyForRecovery=finalEarningsMonthKey(twoMonthsForRecovery);
-  const monthSumForRecovery=key=>Object.entries(user.days).reduce((sum,[date,row])=>sum+(date.startsWith(key+"-")?((Number(row.earnings)||0)+(Number(row.quests)||0)):0),0);
-  const priorSumForRecovery=monthSumForRecovery(priorKeyForRecovery),twoMonthsSumForRecovery=monthSumForRecovery(twoMonthsKeyForRecovery);
-  if(priorKeyForRecovery>=V3_ACHIEVEMENT_START_DATE.slice(0,7) && twoMonthsSumForRecovery>0 && priorSumForRecovery>0 && priorSumForRecovery<=twoMonthsSumForRecovery*0.5 && user.monthTotal>=priorSumForRecovery*2) await secretAward("podem_s_kolen",monthKey);
-  const everyRecordedWorkdayHasGoal=workRows.filter(([d])=>d.startsWith(monthKey+"-")).every(([d,row])=>Number(user.dailyGoalHistory?.[d]?.target)>0 && row.total>=Number(user.dailyGoalHistory[d].target));
-  if(everyRecordedWorkdayHasGoal && user.monthWorkdays>0) await secretAward("kazhdyi_den_kak_nado",monthKey);
-  if(user.monthGoal>0 && user.monthGoalPercent>=100) {
-    const priorMonth = new Date(Date.UTC(todayDate.getUTCFullYear(),todayDate.getUTCMonth()-1,1));
-    const priorKey = finalEarningsMonthKey(priorMonth);
-    const twoMonthsAgo = new Date(Date.UTC(todayDate.getUTCFullYear(),todayDate.getUTCMonth()-2,1));
-    const twoMonthsKey = finalEarningsMonthKey(twoMonthsAgo);
-    const priorDone = allAwards.some(x=>String(x.userId)===String(userId)&&x.achievementId==="rab_mesyatsa"&&x.periodKey===priorKey);
-    const twoMonthsDone = allAwards.some(x=>String(x.userId)===String(userId)&&x.achievementId==="rab_mesyatsa"&&x.periodKey===twoMonthsKey);
-    if(priorDone && twoMonthsDone) await secretAward("zaebis_tri_raza",monthKey);
-  }
-  if(user.isMonthEnd && user.monthWorkdays>0) {
-    const teamWorkdays=[...snapshot.users.values()].reduce((n,u)=>n+(u.monthWorkdays||0),0);
-    const teamEarnings=[...snapshot.users.values()].reduce((n,u)=>n+(u.monthTotal||0),0);
-    const teamAvg=teamWorkdays?teamEarnings/teamWorkdays:0;
-    const personalAvg=user.monthWorkdays?user.monthTotal/user.monthWorkdays:0;
-    if(teamAvg>0 && Math.round(personalAvg*100)===Math.round(teamAvg*100)) await secretAward("zolotaya_seredina",monthKey);
-    const priorMonth = new Date(Date.UTC(todayDate.getUTCFullYear(),todayDate.getUTCMonth()-1,1));
-    const priorKey=finalEarningsMonthKey(priorMonth);
-    const twoMonthsAgo = new Date(Date.UTC(todayDate.getUTCFullYear(),todayDate.getUTCMonth()-2,1));
-    const twoMonthsKey = finalEarningsMonthKey(twoMonthsAgo);
-    const monthEarnings = key => Object.entries(user.days).reduce((sum,[date,row])=>sum+(date.startsWith(key+"-")?((Number(row.earnings)||0)+(Number(row.quests)||0)):0),0);
-    const priorTotal=monthEarnings(priorKey),twoMonthsTotal=monthEarnings(twoMonthsKey);
-    if(priorKey>=V3_ACHIEVEMENT_START_DATE.slice(0,7) && priorTotal>0 && user.monthTotal>=priorTotal*1.5) await secretAward("skachok",monthKey);
-    if(priorKey>=V3_ACHIEVEMENT_START_DATE.slice(0,7) && priorTotal>0 && user.monthTotal<=priorTotal*0.5) await secretAward("obval",monthKey);
-    // «Подъём с колен» проверяется сразу при достижении порога.
-    const everyWorkdayHasGoal=workRows.filter(([d])=>d.startsWith(monthKey+"-")).every(([d,row])=>Number(user.dailyGoalHistory?.[d]?.target)>0 && row.total>=Number(user.dailyGoalHistory[d].target));
-    if(everyWorkdayHasGoal && user.monthWorkdays>0) await secretAward("kazhdyi_den_kak_nado",monthKey);
-  }
-  const yesterday=new Date(dayKey+"T00:00:00Z");yesterday.setUTCDate(yesterday.getUTCDate()-1);
-  const yISO=finalEarningsISODate(yesterday);
-  if(daily>0 && Number(user.days[yISO]?.earnings)>0 && daily===user.days[yISO].earnings) await secretAward("bliznetsy",dayKey);
-  if(user.days[yISO] && daily>user.days[yISO].earnings) {
-    let rising=1,cur=new Date(dayKey+"T00:00:00Z");
-    for(let j=1;j<5;j++){cur.setUTCDate(cur.getUTCDate()-1);const d=finalEarningsISODate(cur);const p=new Date(cur);p.setUTCDate(p.getUTCDate()-1);const prev=finalEarningsISODate(p);if((user.days[d]?.earnings||0)>(user.days[prev]?.earnings||0))rising++;else break;}
-    if(rising===5) await secretAward("luchshe_sebya_vchera",dayKey);
-  }
-  if(user.workStreak>=365) await secretAward("vyebannyi_zhiznyu","all");
-  {
-    const priorWorks=user.workDates.filter(d=>d<dayKey);
-    const lastPrior=priorWorks[priorWorks.length-1];
-    const gap=lastPrior?Math.round((Date.parse(dayKey+"T00:00:00Z")-Date.parse(lastPrior+"T00:00:00Z"))/86400000):0;
-    if(lastPrior && workedToday && gap>=8) await secretAward("vernulsya",dayKey);
-    if(lastPrior && !workedToday && gap>=7) await secretAward("lentyay",dayKey);
-  }
-  if(workedToday && !Number(user.todayGoal)) await secretAward("bez_plana",dayKey);
-  if(user.weekTotal>0) {
-    const sorted=[...snapshot.users.values()].map(x=>({id:x.userId,total:x.weekTotal||0})).sort((a,b)=>b.total-a.total);
-    if(sorted[0]?.id!==String(userId) && sorted[0]?.total-(user.weekTotal||0)<500 && sorted[0]?.total>(user.weekTotal||0)) await secretAward("dyhanie_v_spinu",weekKey);
-  }
-  const pendingAwards=newAwards.filter(x=>String(x.userId)===String(userId));
-  const totalAwards=userAwards.length+pendingAwards.filter(x=>!userAwards.some(a=>a.awardKey===x.awardKey)).length;
-  const totalSecret=secretAwards.length+pendingAwards.filter(x=>V3_SECRET_ACHIEVEMENTS.some(m=>m.id===x.achievementId)&&!userAwards.some(a=>a.awardKey===x.awardKey)).length;
-  if(totalAwards>=50) await secretAward("polsotni","all");
-  if(totalAwards>=100) await secretAward("sotka_dostizheniy","all");
-  if(totalSecret>=25) await secretAward("sekretnyi_agent","all");
-
-}
-
-async function v3CheckAchievements(userId,recheckFinalizedPeriods=false) {
-  const snapshot=await v3AchievementBuildSnapshot();
-  const newAwards=[];
-  if(snapshot.state.achievementsEnabled!==false){
-    await v3EvaluateAchievementsForUser(snapshot,String(userId),newAwards,"instant");
-    if(recheckFinalizedPeriods){
-      for(const phase of ["daily","weekly","monthly"]){
-        const marker="achievements:"+phase+":"+snapshot.today;
-        if(snapshot.state.v3Sent?.[marker]) await v3EvaluateAchievementsForUser(snapshot,String(userId),newAwards,phase);
-      }
-    }
-  }
-  const titleEvents=v3EvaluateTitles(snapshot,"instant");
-  if(!newAwards.length && !titleEvents.length)return;
-  await finalEarningsSave(snapshot.state);
-  await v3SendAchievementAwards(newAwards);
-  await v3NotifyTitleEvents(titleEvents);
-}
-
-async function v3SendAchievementAwards(newAwards) {
-  if(!newAwards.length)return;
-  let groupChatId=null;
-  try{const chat=await db.collection("courier-session-booking").findOne({key:"main"});groupChatId=chat?.data?.lastGroupChatId||null;}
-  catch(error){console.error("V3 achievement group lookup:",error.message);}
-  if(!groupChatId)return;
-  for(const item of newAwards){
-    const meta=v3AchievementGetMeta(item.achievementId),isSecret=!!meta?.secret;
-    const message="🏆 НОВОЕ ДОСТИЖЕНИЕ!\n\n"+(isSecret?"🟣 СЕКРЕТНОЕ ДОСТИЖЕНИЕ РАСКРЫТО!\n\n":"🟡 ОБЫЧНОЕ ДОСТИЖЕНИЕ\n\n")+
-      "🔥 "+String(item.name||"Курьер").toUpperCase()+" ПОЛУЧАЕТ: «"+(meta?.name||item.achievementId).toUpperCase()+"»\n\n"+
-      (meta?.description||"Так держать!")+"\n\nЕщё один день, когда этот ублюдок доказал, что остальные просто массовка. 💸🔥";
-    try{await bot.telegram.sendMessage(groupChatId,message);}
-    catch(error){console.error("V3 achievement group notification:",groupChatId,error.message);}
-  }
-}
-
-function v3EvaluateTitles(snapshot,phase) {
-  const state=snapshot.state;
-  state.titles=state.titles||{};
-  const events=[];
-  const setTitle=(id,value,holders,periodKey,resetPeriod=false)=>{
-    const old=state.titles[id]||{recordValue:0,holders:[]};
-    if(!(value>0)){
-      if(resetPeriod && state.titles[id] && (old.periodKey!==periodKey || Number(old.recordValue||0)>0)){
-        state.titles[id]={recordValue:0,holders:[],periodKey,updatedAt:new Date().toISOString()};
-        if((old.holders||[]).length){const meta=V3_TITLES.find(x=>x.id===id);events.push({id,name:meta?.name||id,value:0,holders:[],periodKey});}
-      }
-      return;
-    }
-    let next;
-    if(resetPeriod || value>Number(old.recordValue||0)){
-      next={recordValue:value,holders,periodKey,updatedAt:new Date().toISOString()};
-    }else if(value===Number(old.recordValue||0)){
-      const map=new Map((old.holders||[]).map(x=>[String(x.userId),x]));
-      for(const h of holders)map.set(String(h.userId),h);
-      next={...old,holders:[...map.values()]};
-    }else return;
-    const before=(old.holders||[]).map(x=>String(x.userId)).sort().join(",");
-    const after=next.holders.map(x=>String(x.userId)).sort().join(",");
-    const periodChanged=resetPeriod && old.periodKey!==periodKey;
-    state.titles[id]=next;
-    if(before!==after || periodChanged){
-      const meta=V3_TITLES.find(x=>x.id===id);
-      events.push({id,name:meta?.name||id,value,holders:next.holders,periodKey});
-    }
-  };
-  if(["instant","daily","monthly"].includes(phase)){
-    const value=snapshot.maxMonth;
-    const holders=[...snapshot.users.values()].filter(x=>x.monthTotal===value&&value>0).map(x=>({userId:x.userId,name:x.name}));
-    setTitle("papa_na_raione",value,holders,snapshot.monthKey,true);
-  }
-  if(["instant","daily"].includes(phase)){
-    for(const [weekday,id] of [[1,"luchshiy_ponedelnik"],[6,"luchshaya_subbota"]]){
-      let value=0;
-      const holderMap=new Map();
-      for(const user of snapshot.users.values()){
-        for(const [date,row] of Object.entries(user.days)){
-          const dateValue=finalEarningsParseDate(date);
-          if(!dateValue || dateValue.getUTCDay()!==weekday)continue;
-          const earnings=Number(row.earnings)||0;
-          if(earnings>value){value=earnings;holderMap.clear();if(earnings>0)holderMap.set(String(user.userId),{userId:user.userId,name:user.name});}
-          else if(earnings>0 && earnings===value)holderMap.set(String(user.userId),{userId:user.userId,name:user.name});
-        }
-      }
-      setTitle(id,value,[...holderMap.values()],"all",true);
-    }
-  }
-  return events;
-}
-
-async function v3NotifyTitleEvents(events) {
-  if(!events.length)return;
-  let chatId=null;
-  try{const chat=await db.collection("courier-session-booking").findOne({key:"main"});chatId=chat?.data?.lastGroupChatId||null;}
-  catch(error){console.error("V3 title lookup:",error.message);}
-  if(!chatId)return;
-  for(const event of events){
-    const names=event.holders.length?event.holders.map(x=>x.name||"Курьер").join(", "):"Пока нет обладателя";
-    const message="👑 ЗВАНИЕ ОБНОВЛЕНО!\n\n🏆 "+event.name.toUpperCase()+"\n\n"+names+(event.value>0?"\n\nРезультат: "+event.value+" грн":"")+
-      (event.holders.length>1?"\n🤝 Одинаковый результат — звание у всех лидеров.":"");
-    try{await bot.telegram.sendMessage(chatId,message);}
-    catch(error){console.error("V3 title notification:",error.message);}
-  }
-}
-
-async function v3CheckChatAchievement(ctx) {
-  if(!ctx?.from?.id || !ctx.chat || !["group","supergroup"].includes(ctx.chat.type))return;
-  const raw=String(ctx.message?.text||"").trim();
-  if(!raw || raw.startsWith("/"))return;
-  const state=await v3LoadEarningsState();
-  if(state.achievementsEnabled===false)return;
-  const userId=String(ctx.from.id);
-  if((state.achievements||[]).some(x=>String(x.userId)===userId&&x.achievementId==="znakomstvo_s_chatom"))return;
-  state.users=state.users||{};
-  state.users[userId]=state.users[userId]||{name:getTelegramDisplayName(ctx)};
-  const snapshot={state,users:new Map([[userId,{userId,name:getTelegramDisplayName(ctx)}]]),today:v3DateISO(finalEarningsToday())};
-  const newAwards=[];
-  await v3AchievementGrant(snapshot,userId,"znakomstvo_s_chatom","all",newAwards);
-  if(newAwards.length){await finalEarningsSave(state);await v3SendAchievementAwards(newAwards);}
-}
-
-const v3AchievementRunLocks = new Set();
-
-async function v3EvaluateAllAchievements(phase="daily") {
-  const todayKey = v3DateISO(finalEarningsToday());
-  const runKey = "achievements:"+phase+":"+todayKey;
-  if(v3AchievementRunLocks.has(runKey)) return;
-  v3AchievementRunLocks.add(runKey);
-  try {
-    const snapshot=await v3AchievementBuildSnapshot();
-    const marker="achievements:"+phase+":"+snapshot.today;
-    if(snapshot.state.v3Sent?.[marker])return;
-    if(!snapshot.state.v3Sent)snapshot.state.v3Sent={};
-    const newAwards=[];
-    if(snapshot.state.achievementsEnabled!==false){
-      for(const userId of snapshot.users.keys())await v3EvaluateAchievementsForUser(snapshot,userId,newAwards,phase);
-    }
-    const titleEvents=v3EvaluateTitles(snapshot,phase);
-    snapshot.state.v3Sent[marker]=true;
-    await finalEarningsSave(snapshot.state);
-    await v3SendAchievementAwards(newAwards);
-    await v3NotifyTitleEvents(titleEvents);
-  } finally {
-    v3AchievementRunLocks.delete(runKey);
-  }
-}
-
-bot.hears(/^мои достижения$/i,async ctx=>{
-  const state=await v3LoadEarningsState();
-  const mine=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id)&&!V3_TITLES.some(t=>t.id===x.achievementId)).sort((a,b)=>String(b.earnedAt).localeCompare(String(a.earnedAt)));
-  if(!mine.length && !Object.values(state.titles||{}).some(t=>(t.holders||[]).some(h=>String(h.userId)===String(ctx.from.id)))) return ctx.reply("🏆 ТВОИ ДОСТИЖЕНИЯ\n\nПока нет полученных наград. Выполняй условия — бот сообщит, когда появится первое достижение.");
-  const lines=mine.map((x,i)=>{const meta=v3AchievementGetMeta(x.achievementId);return (i+1)+". 🏅 "+(meta?.name||x.achievementId)+" — "+v3AchievementDate(x)+(meta?.repeat==="day"||meta?.repeat==="week"||meta?.repeat==="month"?" ("+x.periodKey+")":"");});
-  const titles=Object.entries(state.titles||{}).filter(([id,t])=>(t.holders||[]).some(h=>String(h.userId)===String(ctx.from.id))).map(([id,t])=>"👑 "+(V3_TITLES.find(x=>x.id===id)?.name||id)+(t.periodKey?" — "+t.periodKey:""));
-  await ctx.reply("🏆 МОИ ДОСТИЖЕНИЯ ("+mine.length+")\n━━━━━━━━━━━━━━\n"+lines.join("\n")+(titles.length?"\n\n👑 ЗВАНИЯ\n"+titles.join("\n"):""));
-});
-
-bot.hears(/^достижения$/i,async ctx=>{
-  const state=await v3LoadEarningsState();
-  const earned=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id));
-  const ordinary=V3_ACHIEVEMENTS.map((x,i)=>{const a=earned.filter(y=>y.achievementId===x.id).sort((u,v)=>String(v.earnedAt).localeCompare(String(u.earnedAt)))[0];return (i+1)+". "+(a?"🟡":"⚫")+" "+x.name+(a?" — "+v3AchievementDate(a):"");});
-  const hidden=V3_SECRET_ACHIEVEMENTS.filter(x=>earned.some(a=>a.achievementId===x.id)).length;
-  const keyboard={inline_keyboard:V3_ACHIEVEMENTS.map(x=>[{text:(earned.some(a=>a.achievementId===x.id)?"🏅 ":"🔒 ")+x.name,callback_data:"v3_ach_"+x.id}]).concat([[{text:"🟣 Скрытые достижения ("+hidden+"/"+V3_SECRET_ACHIEVEMENTS.length+")",callback_data:"v3_ach_hidden"}]])};
-  const titleLines=Object.entries(state.titles||{}).filter(([id,t])=>(t.holders||[]).length>0).map(([id,t])=>{const meta=V3_TITLES.find(x=>x.id===id);return meta?"👑 "+meta.name+": "+(t.holders||[]).map(h=>h.name).join(", "):null;}).filter(Boolean);
-  await ctx.reply("🏆 ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n🟡 ОБЫЧНЫЕ ("+earned.filter(a=>V3_ACHIEVEMENTS.some(x=>x.id===a.achievementId)).length+"/"+V3_ACHIEVEMENTS.length+")\n"+ordinary.join("\n")+"\n\n🟣 Скрытые: "+hidden+"/"+V3_SECRET_ACHIEVEMENTS.length+"\nНераскрытые секреты не показываются."+(titleLines.length?"\n\n👑 ЗВАНИЯ\n"+titleLines.join("\n"):""),{reply_markup:keyboard});
-});
-bot.action("v3_ach_hidden",async ctx=>{
-  const state=await v3LoadEarningsState(),mine=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id));
-  const count=mine.filter(a=>V3_SECRET_ACHIEVEMENTS.some(x=>x.id===a.achievementId)).length;
-  await ctx.answerCbQuery("Скрытые достижения: "+count+"/"+V3_SECRET_ACHIEVEMENTS.length);
-  const unlocked=mine.filter(a=>V3_SECRET_ACHIEVEMENTS.some(x=>x.id===a.achievementId)).sort((a,b)=>String(a.earnedAt).localeCompare(String(b.earnedAt)));
-  const rows=unlocked.map((a,i)=>{const m=v3AchievementGetMeta(a.achievementId);return (i+1)+". 🟣 "+m.name+" — "+v3AchievementDate(a);});
-  await ctx.reply("🟣 СЕКРЕТНЫЕ ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\nСкрытые: "+count+"/"+V3_SECRET_ACHIEVEMENTS.length+"\n\n"+(rows.length?rows.join("\n"):"Пока ни одно не раскрыто.")+"\n\nОстальные условия останутся тайной до выполнения.");
-});
-bot.action(/^v3_ach_([a-z0-9_]+)$/,async ctx=>{
-  const id=ctx.match[1],meta=v3AchievementGetMeta(id);
-  if(!meta || meta.secret){await ctx.answerCbQuery("Это секретная награда");return;}
-  const state=await v3LoadEarningsState(),award=(state.achievements||[]).find(x=>String(x.userId)===String(ctx.from.id)&&x.achievementId===id);
-  await ctx.answerCbQuery();
-  await ctx.reply("🏅 "+meta.name+"\n\n"+meta.description+"\n\nСтатус: "+(award?"Получено ✅":"Пока не получено ⚫")+(award?"\nДата: "+v3AchievementDate(award):""));
-});
-
-bot.hears(/^топ достижений$/i,async ctx=>{
-  const state=await v3LoadEarningsState();
-  const counts={};
-  for(const award of state.achievements||[]){
-    if(V3_TITLES.some(t=>t.id===award.achievementId))continue;
-    const id=String(award.userId);
-    if(!counts[id]) counts[id]={name:award.name||state.users?.[id]?.name||"Курьер",count:0};
-    counts[id].count++;
-  }
-  const rows=Object.entries(counts).sort((a,b)=>b[1].count-a[1].count||a[1].name.localeCompare(b[1].name)).slice(0,10);
-  await ctx.reply("🏆 ТОП ДОСТИЖЕНИЙ\n━━━━━━━━━━━━━━\n"+(rows.length?rows.map((x,i)=>(i+1)+". "+x[1].name+" — "+x[1].count).join("\n"):"Пока никто не получил достижения."));
-});
-
-// Сохраняем дневную цель по каждому дню — это нужно для серий выполненных планов.
-const v3OriginalSetDailyGoal = finalEarningsSetGoal;
-finalEarningsSetGoal = async function(ctx,period,amount){
-  await v3OriginalSetDailyGoal(ctx,period,amount);
-  await v3CheckAchievements(String(ctx.from.id));
-};
+bot.hears(/^(?:достижения|мои достижения|топ достижений)$/i, async ctx => ctx.reply("🏆 Достижения в разработке!"));
+bot.action(/^v3_ach_/, v3AchievementsStub);
+bot.action(/^v3_admin_achievements(?:_toggle)?$/, v3AchievementsStub);
 
 // ============================================================
 // V3 ADMIN PANEL — доступ только ADMIN_IDS
@@ -11271,7 +10242,6 @@ function v3AdminKeyboard() {
       [{ text: "🎯 Цели курьеров", callback_data: "v3_admin_goals" }],
       [{ text: "👥 Пользователи", callback_data: "v3_admin_users" }],
       [{ text: "📜 История изменений", callback_data: "v3_admin_history" }],
-      [{ text: "🏅 Настройки достижений", callback_data: "v3_admin_achievements" }],
       [{ text: "⏰ Напоминания", callback_data: "v3_admin_reminders" }],
       [{ text: "⚙️ Параметры бота", callback_data: "v3_admin_settings" }],
       [{ text: "💾 Резервные копии", callback_data: "v3_admin_backups" }]
@@ -11305,9 +10275,6 @@ async function v3AdminShow(ctx, section = "menu", edit = false) {
     }
     text += "\n\n🎯 ЦЕЛИ НА СЕГОДНЯ\n" + (lines.length ? lines.join("\n") : "Дневные цели пока не установлены.");
     text += "\n\nНедельные и месячные цели сохраняются в своих разделах статистики.";
-  } else if (section === "achievements") {
-    text += "\n\n🏅 ДОСТИЖЕНИЯ\nСтатус: " + (state.achievementsEnabled === false ? "выключены" : "включены") + "\nВсего награждений: " + (state.achievements || []).length + "\nВсего видов: " + V3_ACHIEVEMENTS.length;
-    keyboard = { inline_keyboard: [[{ text: state.achievementsEnabled === false ? "▶️ Включить достижения" : "⏸ Выключить достижения", callback_data: "v3_admin_achievements_toggle" }],[{ text: "⬅️ В админ-панель", callback_data: "v3_admin_menu" }]] };
   } else if (section === "users") {
     const users = Object.entries(state.users || {});
     text += "\n\n👥 ПОЛЬЗОВАТЕЛИ (" + users.length + ")\n" + (users.length ? users.slice(0,50).map(([id,u],i)=>(i+1)+". "+(u?.name||"Без имени")+" — "+id).join("\n") : "Пользователей пока нет.");
@@ -11323,7 +10290,7 @@ async function v3AdminShow(ctx, section = "menu", edit = false) {
   } else if (section === "settings") {
     text += "\n\n⚙️ ПАРАМЕТРЫ БОТА\nЧасовой пояс: " + TIMEZONE + "\nАдминистраторы: " + ADMIN_IDS.join(", ") + "\nЧат(ы) дневных отчётов: " + ([...(state.goalReportChatIds||[]),state.goalReportChatId].filter(Boolean).join(", ") || "не настроены") + "\nЛимит таблицы: " + MAX_PEOPLE_PER_DAY + " человека в день.";
   }
-  if (section !== "menu" && section !== "achievements" && section !== "backups") keyboard = { inline_keyboard: [[{ text: "⬅️ В админ-панель", callback_data: "v3_admin_menu" }]] };
+  if (section !== "menu" && section !== "backups") keyboard = { inline_keyboard: [[{ text: "⬅️ В админ-панель", callback_data: "v3_admin_menu" }]] };
   if (edit) {
     try { await ctx.editMessageText(text,{reply_markup:keyboard}); }
     catch { await ctx.reply(text,{reply_markup:keyboard}); }
@@ -11333,16 +10300,7 @@ async function v3AdminShow(ctx, section = "menu", edit = false) {
 }
 
 bot.hears(/^апанель$/i, async ctx => v3AdminShow(ctx,"menu",false));
-bot.action("v3_admin_achievements_toggle",async ctx=>{
-  if(!isAdmin(ctx)){await ctx.answerCbQuery("Нет доступа");return;}
-  const state=await v3LoadEarningsState();
-  state.achievementsEnabled=state.achievementsEnabled===false;
-  await finalEarningsSave(state);
-  await ctx.answerCbQuery(state.achievementsEnabled?"Достижения включены":"Достижения выключены");
-  await v3AdminShow(ctx,"achievements",true);
-});
-
-bot.action(/^v3_admin_(menu|stats|goals|users|history|reminders|settings|achievements|backups)$/, async ctx => {
+bot.action(/^v3_admin_(menu|stats|goals|users|history|reminders|settings|backups)$/, async ctx => {
   try {
     await ctx.answerCbQuery();
     await v3AdminShow(ctx,ctx.match[1],true);
@@ -11396,12 +10354,10 @@ async function g40ShowProfile(ctx) {
   }
   const dayRows = await finalEarningsBuildDay(today);
   const rank = dayRows.findIndex(x => String(x.userId) === userId);
-  const awards = (state.achievements || []).filter(x => String(x.userId) === userId).length;
   const rows = [
     ["Заработок сегодня", (await finalEarningsReport(userId,today)).total + " грн"],
     ["Лучший день", best.total + " грн • " + best.date],
     ["Место сегодня", rank >= 0 ? "#"+(rank+1) : "—"],
-    ["Достижения", String(awards)],
     ["В системе с", registration]
   ];
   const png = await g40MakeCard("ПРОФИЛЬ", user.name || getTelegramDisplayName(ctx), rows, "ЧЁРНЫЙ • ЗОЛОТО • ЗЕЛЁНЫЙ");
@@ -11439,7 +10395,6 @@ function g40SubMenu(section) {
     earn: [[{text:"Мой день",callback_data:"g40_myday"},{text:"Моя неделя",callback_data:"g40_week"},{text:"Мой месяц",callback_data:"g40_month"}],[{text:"Календарь",callback_data:"g40_calendar"},{text:"Лучшие дни",callback_data:"g40_bestdays"}]],
     stats: [[{text:"Мой день",callback_data:"g40_myday"},{text:"Моя неделя",callback_data:"g40_week"}],[{text:"Мой месяц",callback_data:"g40_month"},{text:"Календарь",callback_data:"g40_calendar"}],[{text:"Лучшие дни",callback_data:"g40_bestdays"},{text:"Профиль",callback_data:"g40_profile"}]],
     ratings: [[{text:"Топ дня",callback_data:"g40_topday"},{text:"Топ недели",callback_data:"g40_topweek"}],[{text:"Топ месяца",callback_data:"g40_topmonth"},{text:"Топ чаевых",callback_data:"g40_toptea"}]],
-    ach: [[{text:"Достижения",callback_data:"g40_achievements"},{text:"Мои достижения",callback_data:"g40_myach"}]],
     settings: [[{text:"Мои настройки",callback_data:"g40_settings_info"}]]
   };
   return {inline_keyboard:[...(rows[section]||[]),[{text:"⬅️ Главное меню",callback_data:"g40_menu"}]]};
@@ -11867,27 +10822,17 @@ bot.hears(/^меню$/i,async ctx=>{
 bot.hears(/^лучшие дни$/i,async ctx=>g40ShowBestDays(ctx));
 bot.hears(/^профиль$/i,async ctx=>g40ShowProfile(ctx));
 
-bot.action(/^g40_menu_(earn|stats|ratings|ach|settings)$/,async ctx=>{
+bot.action(/^g40_menu_(earn|stats|ratings|settings)$/,async ctx=>{
   await ctx.answerCbQuery();
   const section=ctx.match[1];
-  const title={earn:"💰 ЗАРАБОТОК",stats:"📊 МОЯ СТАТИСТИКА",ratings:"🏆 РЕЙТИНГИ",ach:"🏅 ДОСТИЖЕНИЯ",settings:"⚙️ НАСТРОЙКИ"}[section];
+  const title={earn:"💰 ЗАРАБОТОК",stats:"📊 МОЯ СТАТИСТИКА",ratings:"🏆 РЕЙТИНГИ",settings:"⚙️ НАСТРОЙКИ"}[section];
   await ctx.editMessageText(title+"\nВыбери подраздел:",{reply_markup:g40SubMenu(section)});
 });
 bot.action("g40_profile",async ctx=>{await ctx.answerCbQuery();await g40ShowProfile(ctx);});
 bot.action("g40_bestdays",async ctx=>{await ctx.answerCbQuery();await g40ShowBestDays(ctx);});
-bot.action("g40_achievements",async ctx=>{
-  await ctx.answerCbQuery();
-  const state=await v3LoadEarningsState(),earned=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id));
-  const ordinary=V3_ACHIEVEMENTS.map((x,i)=>{const a=earned.find(y=>y.achievementId===x.id);return (i+1)+". "+(a?"🏅 ":"🔒 ")+x.name+(a?" — "+v3AchievementDate(a):"");});
-  const hidden=V3_SECRET_ACHIEVEMENTS.filter(x=>earned.some(a=>a.achievementId===x.id)).length;
-  await ctx.reply("🏅 ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+ordinary.join("\n")+"\n\n🟣 Скрытые: "+hidden+"/"+V3_SECRET_ACHIEVEMENTS.length,{reply_markup:{inline_keyboard:[[{"text":"Мои достижения","callback_data":"g40_myach"}],[{"text":"⬅️ Главное меню","callback_data":"g40_menu"}]]}});
-});
-bot.action("g40_myach",async ctx=>{
-  await ctx.answerCbQuery();
-  const state=await v3LoadEarningsState(),mine=(state.achievements||[]).filter(x=>String(x.userId)===String(ctx.from.id)).sort((a,b)=>String(b.earnedAt).localeCompare(String(a.earnedAt)));
-  const lines=mine.map((x,i)=>(i+1)+". "+(v3AchievementGetMeta(x.achievementId)?.name||x.achievementId)+" — "+v3AchievementDate(x));
-  await ctx.reply("🏆 МОИ ДОСТИЖЕНИЯ\n━━━━━━━━━━━━━━\n"+(lines.join("\n")||"Пока нет полученных наград."));
-});
+bot.action("g40_menu_ach",async ctx=>v3AchievementsStub(ctx));
+bot.action("g40_achievements",async ctx=>v3AchievementsStub(ctx));
+bot.action("g40_myach",async ctx=>v3AchievementsStub(ctx));
 bot.action("g40_settings_info",async ctx=>{await ctx.answerCbQuery();await ctx.reply("⚙️ Настройки сохраняются в текущей базе SQLite. Старые настройки не сбрасываются.");});
 async function g40SendMyDayCard(ctx, requestedDate) {
   try {
