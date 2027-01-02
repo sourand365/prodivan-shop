@@ -9940,8 +9940,6 @@ function v3StartDailyTimer() {
       if (minute === "00" && hour >= 7 && hour <= 22 && (hour - 7) % 3 === 0) await v3SendProgress(false);
       if (minute === "59" && hour === 23) {
         await v3SendProgress(true);
-        const today=finalEarningsParseDate(v3DateISO(finalEarningsToday()));
-        const tomorrow=new Date(today);tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
       }
     } catch (error) { console.error("V3 daily timer:", error); }
   }, 20000);
@@ -10313,7 +10311,7 @@ bot.action(/^v3_admin_(menu|stats|goals|users|history|reminders|settings|backups
 
 
 // ============================================================
-// GLOBOVETS 4.1 — HYBRID PHOTO CARDS, PROFILE, MENU AND TASKS
+// GLOBOVETS 4.2 — HYBRID PHOTO CARDS, PROFILE, MENU AND TASKS
 // ============================================================
 async function g40MakeCard(title, subtitle, rows, footer) {
   const sharp = __globovetsSharp;
@@ -10332,7 +10330,7 @@ async function g40MakeCard(title, subtitle, rows, footer) {
     '<text x="70" y="105" fill="#ffdf54" font-size="64" font-weight="1000">'+esc(title)+'</text>' +
     '<text x="74" y="205" fill="#ffffff" font-size="34" font-weight="700">'+esc(subtitle)+'</text>' +
     rowSvg +
-    '<text x="75" y="'+(height-65)+'" fill="#39e86a" font-size="28" font-weight="800">'+esc(footer || "GLOBOVETS 4.1 • МОТОКУРЬЕР")+'</text></svg>';
+    '<text x="75" y="'+(height-65)+'" fill="#39e86a" font-size="28" font-weight="800">'+esc(footer || "GLOBOVETS 4.2 • МОТОКУРЬЕР")+'</text></svg>';
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
@@ -10812,9 +10810,9 @@ bot.hears(/^меню$/i,async ctx=>{
   const state=await g40GetState(),chatId=String(ctx.chat.id),oldId=state.menuMessages?.[chatId];
   if(!state.menuMessages)state.menuMessages={};
   if(oldId){
-    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.1.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
+    try { await ctx.telegram.editMessageText(ctx.chat.id,oldId,undefined,"🏍 GLOBOVETS 4.2.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()}); return; } catch {}
   }
-  const sent=await ctx.reply("🏍 GLOBOVETS 4.1.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
+  const sent=await ctx.reply("🏍 GLOBOVETS 4.2.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});
   state.menuMessages[chatId]=sent.message_id;
   await g40SaveState(state);
 });
@@ -10922,7 +10920,7 @@ bot.hears(/^зад-$/i,async ctx=>{
   await g40NotifyChallengeScore(ctx,task,uid,"minus");
 });
 bot.action("g40_challenge_archive",async ctx=>{await ctx.answerCbQuery();await g40ShowChallengeArchive(ctx);});
-bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.1.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
+bot.action("g40_menu",async ctx=>{await ctx.answerCbQuery();try{await ctx.editMessageText("🏍 GLOBOVETS 4.2.0\nВыбери нужный раздел:",{reply_markup:g40MainMenuKeyboard()});}catch{}});
 bot.action("g40_tasks",async ctx=>{await ctx.answerCbQuery();await g40ShowTasks(ctx);});
 bot.action("g40_task_create",async ctx=>{
   await ctx.answerCbQuery();
