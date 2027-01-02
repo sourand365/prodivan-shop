@@ -10156,8 +10156,8 @@ async function v3Calendar(ctx, monthInput) {
     }
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><defs><filter id="goldGlow"><feGaussianBlur stdDeviation="2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'+cells.join("")+
       '<g fill="#ffd84a" font-family="Arial,sans-serif" font-weight="900">'+
-      '<text x="'+(190*sx)+'" y="'+(620*sy)+'" font-size="'+(17*sx)+'">'+fmt(total)+'</text>'+
-      '<text x="'+(193*sx)+'" y="'+(657*sy)+'" font-size="'+(12*sx)+'">'+workdays+'</text>'+
+      '<text x="'+(190*sx)+'" y="'+(607*sy)+'" font-size="'+(17*sx)+'">'+fmt(total)+'</text>'+
+      '<text x="'+(193*sx)+'" y="'+(640*sy)+'" font-size="'+(12*sx)+'">'+workdays+'</text>'+
       '<text x="'+(385*sx)+'" y="'+(657*sy)+'" font-size="'+(12*sx)+'">'+fmt(Math.round(average))+'</text>'+
       '</g></svg>';
     const png=await sharp(winterTemplate).composite([{input:Buffer.from(svg)}]).png().toBuffer();
