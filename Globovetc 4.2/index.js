@@ -194,7 +194,12 @@ async function start() {
       return {
         day: readTemplate("template_day.png"),
         week: readTemplate("template_week.png"),
-        month: readTemplate("template_month.png")
+        month: readTemplate("template_month.png"),
+        calendar: {
+          "2026-12": readTemplate("calendar_december_2026.png"),
+          "2027-01": readTemplate("calendar_january_2027.png"),
+          "2027-02": readTemplate("calendar_february_2027.png")
+        }
       };
     })(),
     makeBackup,
