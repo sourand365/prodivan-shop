@@ -7059,23 +7059,25 @@ async function g40MakeApprovedCard(period, data, key, rankPosition, goalTarget) 
   const txt = (x,y,value,size,color="#fff",anchor="end",weight=800) =>
     '<text x="'+X(x)+'" y="'+Y(y)+'" text-anchor="'+anchor+'" fill="'+color+'" font-family="Arial,sans-serif" font-size="'+X(size)+'" font-style="italic" font-weight="'+weight+'">'+esc(value)+'</text>';
 
-  const barX=58, barY=666, barW=657, barH=34;
-  const rowBaselines=[856,925,994,1063,1132,1201,1270];
+  // Единый небольшой сдвиг вниз для всех числовых подписей и полосы прогресса.
+  const verticalShift=9;
+  const barX=58, barY=666+verticalShift, barW=657, barH=34;
+  const rowBaselines=[856,925,994,1063,1132,1201,1270].map(y=>y+verticalShift);
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">'+
       '<defs><linearGradient id="g41progress" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#43ff25"/><stop offset="1" stop-color="#13d900"/></linearGradient></defs>'+
 
-      txt(205,177,date,34,"#fff","start",800)+
-      txt(151,397,"#"+rank,67,"#ffdc26","middle",900)+
-      txt(430,565,fmt(total)+" грн",73,"#fff","middle",900)+
-      txt(420,642,delta,40,"#25ed19","middle",900)+
+      txt(205,177+verticalShift,date,34,"#fff","start",800)+
+      txt(151,397+verticalShift,"#"+rank,67,"#ffdc26","middle",900)+
+      txt(430,565+verticalShift,fmt(total)+" грн",73,"#fff","middle",900)+
+      txt(420,642+verticalShift,delta,40,"#25ed19","middle",900)+
       '<rect x="'+X(barX)+'" y="'+Y(barY)+'" width="'+X(barW)+'" height="'+Y(barH)+'" rx="'+X(18)+'" fill="#151515"/>'+
       '<rect x="'+X(barX)+'" y="'+Y(barY)+'" width="'+X(barW*progress/100)+'" height="'+Y(barH)+'" rx="'+X(18)+'" fill="url(#g41progress)"/>'+
-      txt(220,765,goal?fmt(goal)+" грн":"",34,"#fff","start",800)+
-      txt(710,765,goal?percent+"%":"",46,"#22ef18","end",900)+
+      txt(220,765+verticalShift,goal?fmt(goal)+" грн":"",34,"#fff","start",800)+
+      txt(710,765+verticalShift,goal?percent+"%":"",46,"#22ef18","end",900)+
       values.map((v,i)=>txt(708,rowBaselines[i],fmt(v)+" грн",33,i===6?(Number(v)<0?"#ff3030":"#ffdc26"):"#fff","end",800)).join("")+
-      txt(245,1450,"#"+rank,52,"#ffdc26","start",900)+
-      txt(585,1450,(Number(data.tea)<0?"−":"+")+fmt(Math.abs(Number(data.tea)||0))+" грн",42,"#22ef18","middle",900)+
+      txt(245,1450+verticalShift,"#"+rank,52,"#ffdc26","start",900)+
+      txt(585,1450+verticalShift,(Number(data.tea)<0?"−":"+")+fmt(Math.abs(Number(data.tea)||0))+" грн",42,"#22ef18","middle",900)+
     '</svg>';
 
   return sharp(template)
@@ -10136,7 +10138,9 @@ async function v3Calendar(ctx, monthInput) {
   const winterTemplate=__globovetsCardTemplates?.calendar?.[winterMonthKey];
   if(winterTemplate && __globovetsSharp){
     const sharp=__globovetsSharp,meta=await sharp(winterTemplate).metadata(),w=Number(meta.width)||512,h=Number(meta.height)||512;
-    const sx=w/512,sy=h/512,fmt=n=>Number(n||0).toLocaleString("ru-RU");
+    // Шаблоны календаря имеют рабочую сетку в пропорции 512x714,
+    // а не 512x512: это сохраняет ячейки на месте на портретном PNG.
+    const sx=w/512,sy=h/714,fmt=n=>Number(n||0).toLocaleString("ru-RU");
     const top3=new Set(daily.map((amount,index)=>({amount,index})).filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount||a.index-b.index).slice(0,3).map(x=>x.index));
     const offset=(new Date(Date.UTC(year,month-1,1)).getUTCDay()+6)%7,cells=[];
     const colors={above:"#15803d",near:"#a87912",below:"#783b2c",top:"#7026a8"};
@@ -10152,9 +10156,9 @@ async function v3Calendar(ctx, monthInput) {
     }
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><defs><filter id="goldGlow"><feGaussianBlur stdDeviation="2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'+cells.join("")+
       '<g fill="#ffd84a" font-family="Arial,sans-serif" font-weight="900">'+
-      '<text x="'+(190*sx)+'" y="'+(467*sy)+'" font-size="'+(17*sx)+'">'+fmt(total)+'</text>'+
-      '<text x="'+(193*sx)+'" y="'+(488*sy)+'" font-size="'+(12*sx)+'">'+workdays+'</text>'+
-      '<text x="'+(385*sx)+'" y="'+(488*sy)+'" font-size="'+(12*sx)+'">'+fmt(Math.round(average))+'</text>'+
+      '<text x="'+(190*sx)+'" y="'+(620*sy)+'" font-size="'+(17*sx)+'">'+fmt(total)+'</text>'+
+      '<text x="'+(193*sx)+'" y="'+(657*sy)+'" font-size="'+(12*sx)+'">'+workdays+'</text>'+
+      '<text x="'+(385*sx)+'" y="'+(657*sy)+'" font-size="'+(12*sx)+'">'+fmt(Math.round(average))+'</text>'+
       '</g></svg>';
     const png=await sharp(winterTemplate).composite([{input:Buffer.from(svg)}]).png().toBuffer();
     const caption="🗓 Календарь заработка "+String(month).padStart(2,"0")+"."+year+"\n💰 Итого: "+total+" грн | 📅 Рабочих дней: "+workdays+" | 📊 Среднее: "+Math.round(average)+" грн";
